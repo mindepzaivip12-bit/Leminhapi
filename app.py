@@ -17,10 +17,12 @@ API_URL_MD5 = "https://wtxmd52.tele68.com/v1/txmd5/lite-sessions?cp=R&cl=R&pf=we
 HISTORY_CACHE = {}
 MAX_CONFIDENCE = 92
 MIN_CONFIDENCE = 50
+MIN_ACCEPT_CONFIDENCE = 60   # 🚫 Bỏ mọi kết quả < 60%
+STRONG_CONFIDENCE = 78
 RESET_ID = 0
 
 # =====================================================================
-# HTML TEMPLATE — giữ nguyên 100%
+# HTML TEMPLATE
 # =====================================================================
 HTML_TEMPLATE = """
 <!DOCTYPE html>
@@ -69,20 +71,24 @@ HTML_TEMPLATE = """
     .data-table tr:hover { background: rgba(255, 255, 255, 0.02); }
     .row-next { background: rgba(14, 165, 233, 0.08); border-left: 4px solid var(--tai-color); }
     .row-next.recovery { background: rgba(251, 146, 60, 0.1); border-left: 4px solid var(--recovery-color); }
+    .row-next.wait { background: rgba(251, 191, 36, 0.08); border-left: 4px solid var(--wait-color); }
     .badge { display: inline-block; padding: 6px 14px; border-radius: 20px; font-size: 12px; font-weight: 700; min-width: 70px; text-align: center; }
     .badge-tai { background: var(--tai-bg); color: var(--tai-color); border: 1px solid rgba(56, 189, 248, 0.3); box-shadow: 0 0 10px rgba(56, 189, 248, 0.2); }
     .badge-xiu { background: var(--xiu-bg); color: var(--xiu-color); border: 1px solid rgba(244, 114, 182, 0.3); box-shadow: 0 0 10px rgba(244, 114, 182, 0.2); }
     .badge-empty { background: rgba(255, 255, 255, 0.05); color: var(--text-muted); }
+    .badge-skip { background: rgba(148, 163, 184, 0.15); color: #cbd5e1; border: 1px dashed rgba(148, 163, 184, 0.4); }
     .recovery-badge { display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 8px; font-size: 10px; font-weight: 800; background: var(--recovery-bg); color: var(--recovery-color); border: 1px solid var(--recovery-color); box-shadow: 0 0 10px rgba(251, 146, 60, 0.3); animation: pulse 1.5s infinite; letter-spacing: 0.5px; }
     .status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; padding: 6px 14px; border-radius: 20px; }
     .st-win { background: var(--win-bg); color: var(--win-color); border: 1px solid rgba(52, 211, 153, 0.3); }
     .st-lose { background: var(--lose-bg); color: var(--lose-color); border: 1px solid rgba(248, 113, 113, 0.3); }
     .st-wait { background: var(--wait-bg); color: var(--wait-color); border: 1px solid rgba(251, 191, 36, 0.3); animation: pulse 1.5s infinite; }
     .st-recover { background: var(--recovery-bg); color: var(--recovery-color); border: 1px solid var(--recovery-color); animation: pulse 1.5s infinite; }
+    .st-skip { background: rgba(148, 163, 184, 0.1); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.3); }
     @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.5; } 100% { opacity: 1; } }
     .dice-text { font-size: 11px; color: var(--text-muted); display: block; margin-top: 4px; font-weight: 500; }
     .conf-badge { font-size: 11px; color: #38bdf8; background: rgba(56, 189, 248, 0.1); padding: 2px 8px; border-radius: 10px; margin-top: 4px; display: inline-block; font-weight: 700; }
     .conf-badge.high { color: #34d399; background: rgba(52, 211, 153, 0.15); box-shadow: 0 0 10px rgba(52, 211, 153, 0.2); }
+    .conf-badge.medium { color: #fbbf24; background: rgba(251, 191, 36, 0.15); }
     .loading { text-align: center; padding: 40px; color: var(--tai-color); font-weight: 600; }
     @media (max-width: 500px) {
         .data-table th, .data-table td { padding: 10px 6px; font-size: 12px; }
@@ -97,7 +103,7 @@ HTML_TEMPLATE = """
 <body>
 
 <div class="header">
-    <div class="header-title">LE MINH <span>MD5</span></div>
+    <div class="header-title">LE MINH <span>MD5 V5</span></div>
     <div class="header-actions">
         <div class="time-update" id="time-update">--:--:--</div>
         <button class="btn-refresh" onclick="fetchData()">↻</button>
@@ -176,17 +182,24 @@ function renderTable(rows, stats) {
     let html = '';
     rows.forEach((row) => {
         let trClass = '';
-        if (row.is_next) trClass = row.recovery_flipped ? 'class="row-next recovery"' : 'class="row-next"';
+        if (row.is_next) {
+            if (row.wait_signal) trClass = 'class="row-next wait"';
+            else if (row.recovery_flipped) trClass = 'class="row-next recovery"';
+            else trClass = 'class="row-next"';
+        }
         let predHtml = `<span class="badge badge-empty">-</span>`;
         if (row.prediction === "Tài") predHtml = `<span class="badge badge-tai">TÀI</span>`;
         if (row.prediction === "Xỉu") predHtml = `<span class="badge badge-xiu">XỈU</span>`;
+        if (row.prediction === "-" || row.prediction === null) {
+            predHtml = `<span class="badge badge-skip">BỎ QUA</span>`;
+        }
         let recBadge = "";
         if (row.recovery_flipped) {
-            recBadge = `<span class="recovery-badge" title="Auto-flip do thua ${row.loss_streak || 0} lần">⚡ </span>`;
+            recBadge = `<span class="recovery-badge" title="Auto-flip do thua ${row.loss_streak || 0} lần">⚡ FLIP</span>`;
         }
         let confHtml = "";
-        if (row.conf && row.prediction !== "-") {
-            const cls = row.conf >= 70 ? 'conf-badge high' : 'conf-badge';
+        if (row.conf && row.conf >= 60 && row.prediction !== "-" && row.prediction !== null) {
+            const cls = row.conf >= 78 ? 'conf-badge high' : (row.conf >= 70 ? 'conf-badge medium' : 'conf-badge');
             confHtml = `<div class="${cls}">${row.conf}%</div>`;
         }
         let predFull = `<div style="display:flex; flex-direction:column; align-items:center; gap:2px;">${predHtml}${confHtml}${recBadge}</div>`;
@@ -202,15 +215,19 @@ function renderTable(rows, stats) {
         let resultFull = `<div style="display:flex; flex-direction:column; align-items:center;">${resultHtml}${diceDisplay}</div>`;
         let statusHtml = '';
         if (row.is_next) {
-            statusHtml = row.recovery_flipped
-                ? `<span class="status st-recover">⚡ Đảo chiều</span>`
-                : `<span class="status st-wait">Chờ kết quả</span>`;
+            if (row.wait_signal) {
+                statusHtml = `<span class="status st-wait">⏸ Chờ tín hiệu</span>`;
+            } else if (row.recovery_flipped) {
+                statusHtml = `<span class="status st-recover">⚡ Đảo chiều</span>`;
+            } else {
+                statusHtml = `<span class="status st-wait">Chờ kết quả</span>`;
+            }
         } else if (row.is_correct === true) {
             statusHtml = `<span class="status st-win">✔ THẮNG</span>`;
         } else if (row.is_correct === false) {
             statusHtml = `<span class="status st-lose">✖ THUA</span>`;
         } else {
-            statusHtml = `<span class="status" style="color:var(--text-muted)">-</span>`;
+            statusHtml = `<span class="status st-skip">— Bỏ</span>`;
         }
         html += `<tr ${trClass}><td>#${row.phien}</td><td>${predFull}</td><td>${resultFull}</td><td>${statusHtml}</td></tr>`;
     });
@@ -300,7 +317,7 @@ def learn_md5_db(valid):
         db[h][valid[i]['result']] += 1
     return db
 
-# ==================== 🎯 CORE ALGORITHMS (giữ nguyên) ====================
+# ==================== 🎯 CORE ALGORITHMS ====================
 
 def algo_5p_pattern(results):
     if len(results) < 5: return None
@@ -569,12 +586,9 @@ def algo_streak_length_distribution(results):
     return None
 
 # =====================================================================
-# 🆕 V4 — ALGORITHM REGISTRY + DYNAMIC WEIGHTING
+# 🆕 V5 — ALGORITHM REGISTRY + DYNAMIC WEIGHTING
 # =====================================================================
 
-# (name, function, category, regime_tags)
-# category: primary(1.3x) / secondary(1.0x) / auxiliary(0.75x)
-# regime_tags: ảnh hưởng khi regime == tag
 ALGO_REGISTRY = [
     ("5p_pattern",       algo_5p_pattern,               "primary",   ["alternation"]),
     ("streak_analysis",  algo_streak_analysis,          "primary",   ["streak"]),
@@ -597,10 +611,6 @@ ALGO_REGISTRY = [
 
 @lru_cache(maxsize=128)
 def _compute_accuracy_cached(results_key):
-    """
-    Replay toàn bộ ALGO_REGISTRY trên N phiên gần nhất → trả về độ chính xác
-    thực tế của từng thuật toán. Kết quả được cache theo 80 phiên đầu (đủ dài).
-    """
     results = list(results_key)
     n = len(results)
     if n < 15:
@@ -629,7 +639,6 @@ def _compute_accuracy_cached(results_key):
 
 
 def get_algorithm_accuracy(results):
-    """Trả về dict {algo_name: accuracy 0..1}."""
     if not results:
         return {}
     key = tuple(results[:80])
@@ -637,15 +646,6 @@ def get_algorithm_accuracy(results):
 
 
 def _acc_multiplier(acc):
-    """
-    Map accuracy → weight multiplier.
-    - acc ≥ 0.65  → 1.0 → 2.4x (rất tin cậy)
-    - acc 0.55–0.65 → 1.0 → 1.3x
-    - acc 0.50–0.55 → 0.9 → 1.0x
-    - acc 0.45–0.50 → 0.7 → 0.9x
-    - acc 0.35–0.45 → 0.4 → 0.7x
-    - acc < 0.35   → 0.30x (gần như bỏ)
-    """
     if acc >= 0.65: return 1.0 + (acc - 0.65) * 4.0
     if acc >= 0.55: return 1.0 + (acc - 0.55) * 3.0
     if acc >= 0.50: return 0.9 + (acc - 0.50) * 2.0
@@ -654,48 +654,113 @@ def _acc_multiplier(acc):
     return 0.30
 
 
-def compute_prediction(results, md5_db, algo_acc=None):
+# =====================================================================
+# 🎯 ANTI-PATTERN DETECTION
+# =====================================================================
+
+def _anti_pattern_detect(results, algo_acc):
     """
-    🎯 Engine V4: Dynamic-weighted voting theo độ chính xác thực tế.
+    Nếu nhiều thuật toán có accuracy < 0.42 (dưới random),
+    chúng đang "sai có hệ thống" → đảo chiều là tín hiệu tốt.
+    """
+    if not algo_acc or len(results) < 8:
+        return None, 0.0
+
+    bad_algos = [(n, a) for n, a in algo_acc.items() if a < 0.42]
+    if len(bad_algos) < 3:
+        return None, 0.0
+
+    bad_names = {n for n, _ in bad_algos}
+    anti_tai = 0.0
+    anti_xiu = 0.0
+    weight_sum = 0.0
+
+    for name, fn, cat, tags in ALGO_REGISTRY:
+        if name not in bad_names:
+            continue
+        try:
+            sig = fn(results)
+        except Exception:
+            continue
+        if not sig:
+            continue
+        acc = algo_acc.get(name, 0.5)
+        w = (0.5 - acc) * 4
+        if w <= 0:
+            continue
+        if sig[0] == "Tài":
+            anti_tai += w
+        else:
+            anti_xiu += w
+        weight_sum += w
+
+    if weight_sum < 0.5:
+        return None, 0.0
+
+    if anti_tai > anti_xiu:
+        margin = (anti_tai - anti_xiu) / weight_sum
+        conf_boost = min(20, margin * 30)
+        return _opp("Tài"), conf_boost
+    elif anti_xiu > anti_tai:
+        margin = (anti_xiu - anti_tai) / weight_sum
+        conf_boost = min(20, margin * 30)
+        return _opp("Xỉu"), conf_boost
+
+    return None, 0.0
+
+
+# =====================================================================
+# 🎯 ENGINE V5 — SMART PREDICTION
+# =====================================================================
+
+def compute_prediction_v5(results, md5_db, algo_acc=None):
+    """
+    Engine V5:
+    - Weighted voting (chỉ tin algo có acc >= 0.45)
+    - Anti-pattern overlay
+    - Consensus quality scoring
+    - Confidence gate (bỏ nếu < 60%)
     """
     if not results:
-        return "Tài", 50
+        return None, 0, "no_data"
     if len(results) == 1:
-        return _opp(results[0]), 52
+        return _opp(results[0]), 55, "single_opp"
 
     if algo_acc is None:
         algo_acc = get_algorithm_accuracy(results)
 
     regime = _regime(results)
 
-    # --- 1. Thu thập tín hiệu ---
+    # 1. Thu thập signals
     signals = []
     for name, fn, cat, tags in ALGO_REGISTRY:
         try:
             sig = fn(results)
             if sig:
-                signals.append((name, cat, tags, sig[0], sig[1]))
+                signals.append((name, cat, tags, sig[0], sig[1], algo_acc.get(name, 0.5)))
         except Exception:
             continue
 
-    # MD5 deep (không có trong registry)
     try:
         sig = algo_md5_deep(results, md5_db)
         if sig:
-            signals.append(("md5_deep", "auxiliary", [], sig[0], sig[1]))
+            signals.append(("md5_deep", "auxiliary", [], sig[0], sig[1], algo_acc.get("md5_deep", 0.5)))
     except Exception:
         pass
 
     if not signals:
-        return results[0], 52
+        return None, 0, "no_signal"
 
-    # --- 2. Vote có trọng số ---
+    # 2. Weighted voting (lọc acc < 0.45)
     cat_boost = {"primary": 1.3, "secondary": 1.0, "auxiliary": 0.75}
-    st = 0.0
-    sx = 0.0
+    st = sx = 0.0
+    vote_tai = vote_xiu = 0
+    high_acc_tai = high_acc_xiu = 0.0
 
-    for name, cat, tags, pred, weight in signals:
-        acc = algo_acc.get(name, 0.5)
+    for name, cat, tags, pred, weight, acc in signals:
+        if acc < 0.45:
+            continue
+
         acc_mult = _acc_multiplier(acc)
         cat_mult = cat_boost.get(cat, 1.0)
 
@@ -706,15 +771,21 @@ def compute_prediction(results, md5_db, algo_acc=None):
             regime_mult = 1.3
 
         final_w = weight * acc_mult * cat_mult * regime_mult
+
         if pred == "Tài":
             st += final_w
+            vote_tai += 1
+            if acc >= 0.60: high_acc_tai += final_w
         else:
             sx += final_w
+            vote_xiu += 1
+            if acc >= 0.60: high_acc_xiu += final_w
 
     total = st + sx
-    if total == 0:
-        return results[0], 50
+    if total <= 0:
+        return None, 0, "all_filtered"
 
+    # 3. Prediction & margin
     if st > sx:
         pred = "Tài"
         margin = (st - sx) / total
@@ -722,59 +793,93 @@ def compute_prediction(results, md5_db, algo_acc=None):
         pred = "Xỉu"
         margin = (sx - st) / total
     else:
-        return _opp(results[0]), 50
+        return None, 0, "tie"
 
-    # --- 3. Confidence ---
+    # 4. Base confidence
     conf = 50 + margin * 100
 
-    # Diversity bonus
-    agree_cats = set()
-    agree_count = 0
-    for name, cat, tags, p, w in signals:
-        if p == pred:
-            agree_cats.add(cat)
-            agree_count += 1
+    # 5. Consensus bonus
+    total_votes = vote_tai + vote_xiu
+    agree_votes = vote_tai if pred == "Tài" else vote_xiu
+    consensus_ratio = agree_votes / total_votes if total_votes > 0 else 0
 
-    if agree_count >= 8: conf += 8
-    elif agree_count >= 5: conf += 5
-    elif agree_count >= 3: conf += 3
+    if consensus_ratio >= 0.85: conf += 10
+    elif consensus_ratio >= 0.70: conf += 7
+    elif consensus_ratio >= 0.55: conf += 4
+    elif consensus_ratio < 0.45: conf -= 5
 
-    if len(agree_cats) >= 3: conf += 5
-    elif len(agree_cats) >= 2: conf += 3
+    # 6. High-accuracy algo bonus
+    high_acc_w = high_acc_tai if pred == "Tài" else high_acc_xiu
+    if high_acc_w > total * 0.4: conf += 6
+    elif high_acc_w > total * 0.25: conf += 3
 
-    conf = int(max(MIN_CONFIDENCE, min(MAX_CONFIDENCE, conf)))
-    return pred, conf
+    # 7. Anti-pattern overlay
+    anti_pred, anti_boost = _anti_pattern_detect(results, algo_acc)
+    if anti_pred == pred:
+        conf += anti_boost * 0.6
+    elif anti_pred is not None:
+        conf -= anti_boost * 0.8
+
+    # 8. Regime adjustment
+    if regime == "streak" and margin > 0.35:
+        conf += 3
+    elif regime == "alternation" and margin < 0.15:
+        conf -= 3
+
+    conf = int(round(conf))
+    conf = max(0, min(MAX_CONFIDENCE, conf))
+
+    # 9. GATE: confidence < 60 → từ chối
+    if conf < MIN_ACCEPT_CONFIDENCE:
+        return None, conf, "low_confidence"
+
+    method = f"{pred.lower()}_v5"
+    if anti_pred == pred:
+        method += "_anti_confirm"
+    return pred, conf, method
 
 
-def apply_recovery(base_pred, conf, loss_streak, results):
-    """Auto-recovery thông minh (V4)"""
+def apply_recovery_v5(pred, conf, loss_streak, results, algo_acc):
+    """
+    Recovery V5: xử lý pred=None và flip khi thua liên tiếp.
+    """
+    if pred is None:
+        anti_pred, anti_boost = _anti_pattern_detect(results, algo_acc)
+        if anti_pred is not None and anti_boost >= 12:
+            return anti_pred, min(MAX_CONFIDENCE, 60 + anti_boost), True
+        return None, conf, False
+
     if loss_streak < 2:
-        return base_pred, conf, False
+        return pred, conf, False
 
     regime = _regime(results) if results else "balanced"
 
     if loss_streak == 2:
-        # Thua 2 tay: nếu confidence cao thì giữ, ngược lại flip nhẹ
         if conf >= 85:
-            return base_pred, conf, False
+            return pred, conf, False
         if regime == "alternation":
-            return base_pred, max(55, conf - 5), False
-        return _opp(base_pred), min(MAX_CONFIDENCE, max(conf, 72)), True
+            return pred, max(MIN_ACCEPT_CONFIDENCE, conf - 3), False
+        new_conf = min(MAX_CONFIDENCE, max(conf, 72))
+        if new_conf < MIN_ACCEPT_CONFIDENCE:
+            return None, new_conf, True
+        return _opp(pred), new_conf, True
 
-    # loss_streak >= 3 → chắc chắn flip
-    new_conf = min(MAX_CONFIDENCE, max(70, conf + 8))
-    return _opp(base_pred), new_conf, True
+    # loss_streak >= 3
+    new_conf = min(MAX_CONFIDENCE, max(72, conf + 10))
+    return _opp(pred), new_conf, True
 
 
 def compute_loss_streak(valid, md5_db, algo_acc=None):
-    """Đếm số tay thua liên tiếp (dùng chung algo_acc để tránh tính lại)."""
     if len(valid) < 5: return 0
     streak = 0
     for i in range(len(valid) - 1, max(2, len(valid) - 8), -1):
         if i < 3: break
         hist = [v['result'] for v in valid[:i]][::-1]
-        pred, _ = compute_prediction(hist, md5_db, algo_acc=algo_acc)
-        if pred == valid[i]['result']: break
+        pred, _, _ = compute_prediction_v5(hist, md5_db, algo_acc=algo_acc)
+        if pred is None:
+            continue
+        if pred == valid[i]['result']:
+            break
         streak += 1
     return streak
 
@@ -824,33 +929,54 @@ def history():
         md5_db = learn_md5_db(valid)
         all_results = [v['result'] for v in valid][::-1]
 
-        # ⚡ 1 lần tính accuracy cho toàn bộ request
         algo_acc = get_algorithm_accuracy(all_results)
-
         loss_streak = compute_loss_streak(valid, md5_db, algo_acc=algo_acc)
 
         out = []; correct_count = 0; total_past = 0
 
         # --- Phiên tiếp theo ---
-        base_pred, base_conf = compute_prediction(all_results, md5_db, algo_acc=algo_acc)
-        next_pred, next_conf, flipped = apply_recovery(base_pred, base_conf, loss_streak, all_results)
+        base_pred, base_conf, method = compute_prediction_v5(all_results, md5_db, algo_acc=algo_acc)
+        next_pred, next_conf, flipped = apply_recovery_v5(
+            base_pred, base_conf, loss_streak, all_results, algo_acc
+        )
+
+        if next_pred is None:
+            next_pred_display = "-"
+            next_conf_display = 0
+            wait_signal = True
+        else:
+            next_pred_display = next_pred
+            next_conf_display = next_conf
+            wait_signal = False
+
         out.append({
             'phien': valid[-1]['phien'] + 1, 'is_next': True,
-            'prediction': next_pred, 'result': 'Chờ...', 'dice': "? + ? + ?",
-            'is_correct': None, 'conf': next_conf,
-            'recovery_flipped': flipped, 'loss_streak': loss_streak
+            'prediction': next_pred_display, 'result': 'Chờ...', 'dice': "? + ? + ?",
+            'is_correct': None, 'conf': next_conf_display,
+            'recovery_flipped': flipped, 'loss_streak': loss_streak,
+            'wait_signal': wait_signal
         })
 
         # --- Lịch sử ---
         for i in range(len(valid) - 1, max(-1, len(valid) - 150), -1):
             hist = [v['result'] for v in valid[:i]][::-1]
             if len(hist) >= 3:
-                pred, conf = compute_prediction(hist, md5_db, algo_acc=algo_acc)
+                p, c, _ = compute_prediction_v5(hist, md5_db, algo_acc=algo_acc)
+                if p is None:
+                    pred, conf = "-", 0
+                    is_correct = None
+                else:
+                    pred, conf = p, c
+                    is_correct = (pred == valid[i]['result'])
             else:
-                pred, conf = "-", 50
-            is_correct = (pred == valid[i]['result']) if pred != "-" else None
-            if is_correct is not None: total_past += 1
-            if is_correct: correct_count += 1
+                pred, conf = "-", 0
+                is_correct = None
+
+            if is_correct is not None:
+                total_past += 1
+                if is_correct:
+                    correct_count += 1
+
             out.append({
                 'phien': valid[i]['phien'], 'is_next': False, 'prediction': pred,
                 'result': valid[i]['result'], 'dice': valid[i]['dice'],
@@ -872,20 +998,29 @@ def predict():
             for row in raw_rows: HISTORY_CACHE[row['phien']] = row
             for k in [k for k in HISTORY_CACHE if k < RESET_ID]: del HISTORY_CACHE[k]
         valid = sorted(HISTORY_CACHE.values(), key=lambda x: x['phien'])
-        if not valid: return jsonify({'error': 'Chưa có dữ liệu'})
+        if not valid:
+            return jsonify({'error': 'Chưa có dữ liệu'})
 
         results = [v['result'] for v in valid][::-1]
         md5_db = learn_md5_db(valid)
         algo_acc = get_algorithm_accuracy(results)
         loss_streak = compute_loss_streak(valid, md5_db, algo_acc=algo_acc)
 
-        base_pred, base_conf = compute_prediction(results, md5_db, algo_acc=algo_acc)
-        pred, conf, flipped = apply_recovery(base_pred, base_conf, loss_streak, results)
+        base_pred, base_conf, method = compute_prediction_v5(results, md5_db, algo_acc=algo_acc)
+        pred, conf, flipped = apply_recovery_v5(
+            base_pred, base_conf, loss_streak, results, algo_acc
+        )
 
         return jsonify({
-            'last_phien': valid[-1]['phien'], 'next_phien': valid[-1]['phien'] + 1,
-            'prediction': pred, 'confidence': conf, 'recovery_flipped': flipped,
-            'loss_streak': loss_streak, 'timestamp': datetime.now().isoformat()
+            'last_phien': valid[-1]['phien'],
+            'next_phien': valid[-1]['phien'] + 1,
+            'prediction': pred,
+            'confidence': conf if pred else 0,
+            'method': method,
+            'status': 'predict' if pred else 'skip',
+            'recovery_flipped': flipped,
+            'loss_streak': loss_streak,
+            'timestamp': datetime.now().isoformat()
         })
     except Exception as e:
         return jsonify({'error': str(e)})
@@ -893,7 +1028,6 @@ def predict():
 
 @app.route('/api/accuracy')
 def accuracy_api():
-    """Endpoint debug: xem độ chính xác hiện tại của từng thuật toán."""
     try:
         raw_rows, _ = fetch_sessions()
         if raw_rows:
@@ -905,13 +1039,18 @@ def accuracy_api():
         results = [v['result'] for v in valid][::-1]
         accs = get_algorithm_accuracy(results)
 
-        # Sắp xếp theo accuracy giảm dần
         ranked = sorted(accs.items(), key=lambda x: -x[1])
         return jsonify({
             'total_results': len(results),
             'regime': _regime(results),
+            'min_accept_confidence': MIN_ACCEPT_CONFIDENCE,
             'algorithms': [
-                {'name': n, 'accuracy': round(a * 100, 1), 'weight_mult': round(_acc_multiplier(a), 2)}
+                {
+                    'name': n,
+                    'accuracy': round(a * 100, 1),
+                    'weight_mult': round(_acc_multiplier(a), 2),
+                    'status': 'trusted' if a >= 0.55 else ('neutral' if a >= 0.45 else 'anti_signal')
+                }
                 for n, a in ranked
             ]
         })
@@ -930,18 +1069,37 @@ def lc79_api():
             for k in [k for k in HISTORY_CACHE if k < RESET_ID]: del HISTORY_CACHE[k]
         valid = sorted(HISTORY_CACHE.values(), key=lambda x: x['phien'])
         if not valid:
-            return jsonify({'id': '@cskhleminh', 'phien': '-', 'du_doan': '-', 'do_tin_cay': '50%'})
+            return jsonify({
+                'id': '@cskhleminh', 'phien': '-', 'du_doan': '-',
+                'do_tin_cay': '0%', 'status': 'skip'
+            })
 
         results = [v['result'] for v in valid][::-1]
         md5_db = learn_md5_db(valid)
         algo_acc = get_algorithm_accuracy(results)
         loss_streak = compute_loss_streak(valid, md5_db, algo_acc=algo_acc)
 
-        base_pred, base_conf = compute_prediction(results, md5_db, algo_acc=algo_acc)
-        pred, conf, flipped = apply_recovery(base_pred, base_conf, loss_streak, results)
+        base_pred, base_conf, method = compute_prediction_v5(results, md5_db, algo_acc=algo_acc)
+        pred, conf, flipped = apply_recovery_v5(
+            base_pred, base_conf, loss_streak, results, algo_acc
+        )
 
         groups = get_groups(results)
         lich_su = "-" + "-".join(str(g) for g in groups[:4])
+
+        if pred is None:
+            return jsonify({
+                'id': '@cskhleminh',
+                'phien': str(valid[-1]['phien'] + 1),
+                'ket_qua': f"{valid[-1]['result'].lower()} {valid[-1]['dice'].replace(' + ', '-')}",
+                'du_doan': 'BỎ QUA',
+                'do_tin_cay': '0%',
+                'status': 'skip',
+                'ly_do': 'Confidence dưới 60% — không đủ tín hiệu',
+                'lich_su': lich_su,
+                'auto_flip': False,
+                'chuoi_thua': loss_streak
+            })
 
         return jsonify({
             'id': '@cskhleminh',
@@ -949,12 +1107,17 @@ def lc79_api():
             'ket_qua': f"{valid[-1]['result'].lower()} {valid[-1]['dice'].replace(' + ', '-')}",
             'du_doan': pred,
             'do_tin_cay': f"{conf}%",
+            'status': 'predict',
+            'method': method,
             'lich_su': lich_su,
             'auto_flip': flipped,
             'chuoi_thua': loss_streak
         })
     except Exception as e:
-        return jsonify({'id': '@cskhleminh', 'phien': '-', 'du_doan': '-', 'do_tin_cay': '50%', 'error': str(e)})
+        return jsonify({
+            'id': '@cskhleminh', 'phien': '-', 'du_doan': '-',
+            'do_tin_cay': '0%', 'error': str(e)
+        })
 
 
 @app.route('/api/reset', methods=['POST'])
@@ -967,7 +1130,6 @@ def reset_api():
             if valid:
                 RESET_ID = valid[-1]['phien']
                 HISTORY_CACHE = {valid[-1]['phien']: valid[-1]}
-                # Xoá cache accuracy
                 _compute_accuracy_cached.cache_clear()
                 return jsonify({'status': 'success', 'reset_to': RESET_ID})
         return jsonify({'status': 'error', 'message': 'Lỗi mạng'})
