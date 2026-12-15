@@ -12,7 +12,10 @@ from flask_cors import CORS
 app = Flask(__name__)
 CORS(app)
 
-API_URL_MD5 = "https://wtxmd52.tele68.com/v1/txmd5/lite-sessions?cp=R&cl=R&pf=web&at=d35795e07a393f91815436933a4852df"
+# ═══════════════════════════════════════════════════════════════════
+# API MỚI (V10.1)
+# ═══════════════════════════════════════════════════════════════════
+API_URL_MD5 = "https://wtxmd52.macminim6.online/v1/txmd5/lite-sessions?cp=R&cl=R&pf=web&at=2ef0a3e8a176e4d2e6a508c975b8ecfd"
 
 HISTORY_CACHE = {}
 MAX_CONFIDENCE = 97
@@ -20,7 +23,7 @@ MIN_CONFIDENCE = 50
 RESET_ID = 0
 
 # =====================================================================
-# HTML TEMPLATE — V10 (5P 1-1 focus, hiển thị rõ pattern)
+# HTML TEMPLATE — V10.1 (giữ nguyên UI V10)
 # =====================================================================
 HTML_TEMPLATE = """
 <!DOCTYPE html>
@@ -28,7 +31,7 @@ HTML_TEMPLATE = """
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>LE MINH MD5 V10 · 5P 1-1</title>
+<title>LE MINH MD5 V10.1 · 5P 1-1</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 <style>
@@ -111,7 +114,7 @@ HTML_TEMPLATE = """
 <body>
 <div class="header">
     <div class="brand">
-        <span class="dot"></span> LE MINH <span class="tag">V10 · 5P</span>
+        <span class="dot"></span> LE MINH <span class="tag">V10.1 · 5P</span>
         <span class="pat none" id="pat-badge">—</span>
     </div>
     <div class="actions">
@@ -297,24 +300,10 @@ def learn_md5_db(valid):
     return db
 
 # =====================================================================
-# ═══════════════ V10 CORE: 5P ĐẢO NGHỊCH / THUẬN 1-1 ═══════════════
+# ═══════════ V10 CORE: 5P ĐẢO NGHỊCH / THUẬN 1-1 ═══════════
 # =====================================================================
-# Mục tiêu: nhận diện chính xác 2 chế độ:
-#   1) ĐẢO NGHỊCH 1-1: T-X-T-X-T / X-T-X-T-X → predict = đối lập phiên cuối
-#   2) THUẬN 1-1:      T-T-T-T-T / X-X-X-X-X → predict = phụ thuộc meta
-# Cộng với FUZZY patterns (T-X-T-X-X, T-T-X-T-X...) để xử lý "bán đảo".
 
 def analyze_5p_1_1(results):
-    """
-    Trả dict chi tiết về 5P:
-      - pattern_type: dao | thuan | ban_dao | ban_thuan | hon_hop
-      - strength: 0..1 (mức độ rõ của pattern)
-      - pattern_label: nhãn tiếng Việt ngắn gọn
-      - alt: số lần đảo (0..4)
-      - seq: 5 kết quả
-      - prediction: gợi ý dự đoán (Tài/Xỉu)
-      - conf_base: confidence cơ bản cho pattern
-    """
     if not results or len(results) < 5:
         return None
 
@@ -325,200 +314,130 @@ def analyze_5p_1_1(results):
     # ---- 1-1 PERFECT ĐẢO: alt == 4 ----
     if alt == 4:
         return {
-            "pattern_type": "dao",
-            "strength": 1.0,
-            "pattern_label": "ĐẢO 1-1 HOÀN HẢO",
-            "alt": 4,
-            "seq": seq,
-            "prediction": _opp(last),
-            "conf_base": 92,
+            "pattern_type": "dao", "strength": 1.0,
+            "pattern_label": "ĐẢO 1-1 HOÀN HẢO", "alt": 4, "seq": seq,
+            "prediction": _opp(last), "conf_base": 92,
             "reason": "T-X-T-X-T hoặc X-T-X-T-X → tiếp tục đảo",
         }
 
     # ---- 1-1 PERFECT THUẬN: alt == 0 ----
     if alt == 0:
-        # Streak 5: nếu streak thực sự dài ≥ 6 (đã vượt 5) → break khẩn
         full_streak = _count_streak(results)
         if full_streak >= 7:
             return {
-                "pattern_type": "thuan",
-                "strength": 1.0,
-                "pattern_label": f"THUẬN {full_streak} CỰC DÀI",
-                "alt": 0, "seq": seq,
-                "prediction": _opp(last),
-                "conf_base": 90,
+                "pattern_type": "thuan", "strength": 1.0,
+                "pattern_label": f"THUẬN {full_streak} CỰC DÀI", "alt": 0, "seq": seq,
+                "prediction": _opp(last), "conf_base": 90,
                 "reason": f"Chuỗi thuần {full_streak} → break",
             }
         if full_streak >= 6:
             return {
-                "pattern_type": "thuan",
-                "strength": 0.95,
-                "pattern_label": "THUẬN 6",
-                "alt": 0, "seq": seq,
-                "prediction": _opp(last),
-                "conf_base": 86,
+                "pattern_type": "thuan", "strength": 0.95,
+                "pattern_label": "THUẬN 6", "alt": 0, "seq": seq,
+                "prediction": _opp(last), "conf_base": 86,
                 "reason": "Chuỗi thuần 6 → break",
             }
-        # streak 5
         return {
-            "pattern_type": "thuan",
-            "strength": 0.9,
-            "pattern_label": "THUẬN 5",
-            "alt": 0, "seq": seq,
-            "prediction": _opp(last),
-            "conf_base": 82,
+            "pattern_type": "thuan", "strength": 0.9,
+            "pattern_label": "THUẬN 5", "alt": 0, "seq": seq,
+            "prediction": _opp(last), "conf_base": 82,
             "reason": "Chuỗi thuần 5 → break",
         }
 
-    # ---- BÁN ĐẢO: alt == 3 (gần đảo) ----
+    # ---- BÁN ĐẢO: alt == 3 ----
     if alt == 3:
-        # Phân tích vị trí gãy
-        # T-X-T-T-X: đảo ở [0,1], [1,2], [3,4] → vị trí 2-3 giống
-        # T-T-X-T-X: đảo ở [1,2], [2,3], [3,4] → vị trí 0-1 giống
-        # Xác định vị trí giống nhau
         same_idx = [i for i in range(4) if seq[i] == seq[i+1]]
         if same_idx:
-            idx = same_idx[0]  # vị trí cặp giống
-            # Nếu cặp giống ở đầu (idx 0-1) → pattern T-T-X-T-X → thiên về đảo
-            # Nếu cặp giống ở giữa/cuối → pattern T-X-T-T-X / T-X-T-X-X
+            idx = same_idx[0]
             if idx == 0:
-                # T-T-X-T-X: nửa sau đảo hoàn hảo → tiếp đảo
                 return {
-                    "pattern_type": "ban_dao",
-                    "strength": 0.85,
-                    "pattern_label": "BÁN ĐẢO ĐẦU",
-                    "alt": 3, "seq": seq,
-                    "prediction": _opp(last),
-                    "conf_base": 82,
+                    "pattern_type": "ban_dao", "strength": 0.85,
+                    "pattern_label": "BÁN ĐẢO ĐẦU", "alt": 3, "seq": seq,
+                    "prediction": _opp(last), "conf_base": 82,
                     "reason": "3 phiên cuối đảo hoàn hảo → tiếp",
                 }
-            else:
-                # T-X-T-T-X: gãy ở giữa → xác suất 50/50, thiên đảo nhẹ
-                return {
-                    "pattern_type": "ban_dao",
-                    "strength": 0.65,
-                    "pattern_label": "BÁN ĐẢO GIỮA",
-                    "alt": 3, "seq": seq,
-                    "prediction": _opp(last),
-                    "conf_base": 70,
-                    "reason": "Gãy ở giữa → thiên đảo",
-                }
+            return {
+                "pattern_type": "ban_dao", "strength": 0.65,
+                "pattern_label": "BÁN ĐẢO GIỮA", "alt": 3, "seq": seq,
+                "prediction": _opp(last), "conf_base": 70,
+                "reason": "Gãy ở giữa → thiên đảo",
+            }
         return {
-            "pattern_type": "ban_dao",
-            "strength": 0.7,
-            "pattern_label": "BÁN ĐẢO",
-            "alt": 3, "seq": seq,
-            "prediction": _opp(last),
-            "conf_base": 74,
+            "pattern_type": "ban_dao", "strength": 0.7,
+            "pattern_label": "BÁN ĐẢO", "alt": 3, "seq": seq,
+            "prediction": _opp(last), "conf_base": 74,
             "reason": "Gần đảo",
         }
 
-    # ---- BÁN THUẬN: alt == 1 (gần thuận) ----
+    # ---- BÁN THUẬN: alt == 1 ----
     if alt == 1:
         streak = _count_streak(results)
         if streak >= 4:
             return {
-                "pattern_type": "ban_thuan",
-                "strength": 0.9,
-                "pattern_label": f"BÁN THUẬN {streak}",
-                "alt": 1, "seq": seq,
-                "prediction": _opp(last),
-                "conf_base": 80,
+                "pattern_type": "ban_thuan", "strength": 0.9,
+                "pattern_label": f"BÁN THUẬN {streak}", "alt": 1, "seq": seq,
+                "prediction": _opp(last), "conf_base": 80,
                 "reason": f"Gần thuần {streak} → break",
             }
         if streak >= 3:
             return {
-                "pattern_type": "ban_thuan",
-                "strength": 0.75,
-                "pattern_label": "BÁN THUẬN 3",
-                "alt": 1, "seq": seq,
-                "prediction": _opp(last),
-                "conf_base": 72,
+                "pattern_type": "ban_thuan", "strength": 0.75,
+                "pattern_label": "BÁN THUẬN 3", "alt": 1, "seq": seq,
+                "prediction": _opp(last), "conf_base": 72,
                 "reason": "Gần thuần 3 → break",
             }
-        # streak 2
         return {
-            "pattern_type": "ban_thuan",
-            "strength": 0.55,
-            "pattern_label": "BÁN THUẬN",
-            "alt": 1, "seq": seq,
-            "prediction": _opp(last),
-            "conf_base": 64,
+            "pattern_type": "ban_thuan", "strength": 0.55,
+            "pattern_label": "BÁN THUẬN", "alt": 1, "seq": seq,
+            "prediction": _opp(last), "conf_base": 64,
             "reason": "Chuỗi ngắn → break",
         }
 
-    # ---- HỖN HỢP: alt == 2 (2 đảo, 2 giống) ----
-    # T-X-X-T-X, T-T-X-X-T, T-X-T-T-X, ...
-    # Dùng vị trí cặp giống để đánh giá
-    same_pairs = [(i, i+1) for i in range(4) if seq[i] == seq[i+1]]
-
-    # Đối xứng: seq[0]==seq[4] và seq[1]==seq[3]
+    # ---- HỖN HỢP: alt == 2 ----
     sym = (1 if seq[0] == seq[4] else 0) + (1 if seq[1] == seq[3] else 0)
-
     if sym == 2:
-        # T-X-X-X-T đối xứng nhưng khác biệt giữa
-        if seq[2] != seq[0]:
-            # T-X-T-X-T hoàn hảo (đã xử lý alt=4) — không vào đây
-            pass
         return {
-            "pattern_type": "hon_hop",
-            "strength": 0.7,
-            "pattern_label": "ĐỐI XỨNG",
-            "alt": 2, "seq": seq,
-            "prediction": seq[2],
-            "conf_base": 68,
+            "pattern_type": "hon_hop", "strength": 0.7,
+            "pattern_label": "ĐỐI XỨNG", "alt": 2, "seq": seq,
+            "prediction": seq[2], "conf_base": 68,
             "reason": "Đối xứng → dự đoán theo tâm",
         }
 
-    # Nhìn 3 phiên cuối
     tail3 = seq[:3]
     tail_alt = sum(1 for i in range(2) if tail3[i] != tail3[i+1])
     if tail_alt == 2:
-        # 3 phiên cuối đảo → tiếp đảo
         return {
-            "pattern_type": "hon_hop",
-            "strength": 0.75,
-            "pattern_label": "ĐUÔI ĐẢO",
-            "alt": 2, "seq": seq,
-            "prediction": _opp(last),
-            "conf_base": 72,
+            "pattern_type": "hon_hop", "strength": 0.75,
+            "pattern_label": "ĐUÔI ĐẢO", "alt": 2, "seq": seq,
+            "prediction": _opp(last), "conf_base": 72,
             "reason": "3 phiên cuối đảo → tiếp",
         }
 
-    # 2 phiên cuối giống → có thể tiếp thuận ngắn
     if seq[0] == seq[1]:
         return {
-            "pattern_type": "hon_hop",
-            "strength": 0.5,
-            "pattern_label": "ĐUÔI THUẬN",
-            "alt": 2, "seq": seq,
-            "prediction": _opp(last),
-            "conf_base": 62,
+            "pattern_type": "hon_hop", "strength": 0.5,
+            "pattern_label": "ĐUÔI THUẬN", "alt": 2, "seq": seq,
+            "prediction": _opp(last), "conf_base": 62,
             "reason": "Đuôi thuận ngắn → break",
         }
 
     return {
-        "pattern_type": "hon_hop",
-        "strength": 0.45,
-        "pattern_label": "HỖN HỢP",
-        "alt": 2, "seq": seq,
-        "prediction": _opp(last),
-        "conf_base": 58,
+        "pattern_type": "hon_hop", "strength": 0.45,
+        "pattern_label": "HỖN HỢP", "alt": 2, "seq": seq,
+        "prediction": _opp(last), "conf_base": 58,
         "reason": "Hỗn hợp → thiên break",
     }
 
 # =====================================================================
-# V10 ALGO — 5P ĐẢO/THUẬN CHUYÊN SÂU
+# V10 ALGO — 5P ĐẢO/THUẬN
 # =====================================================================
 
 def algo_5p_11_primary(results):
-    """Core V10: dự đoán trực tiếp từ analyze_5p_1_1."""
     info = analyze_5p_1_1(results)
     if not info: return None
     return info["prediction"], info["conf_base"], f"5p_{info['pattern_type']}"
 
 def algo_5p_11_reversal(results):
-    """Chỉ bet khi có pattern ĐẢO (kể cả bán đảo mạnh)."""
     info = analyze_5p_1_1(results)
     if not info: return None
     if info["pattern_type"] not in ("dao", "ban_dao"): return None
@@ -526,7 +445,6 @@ def algo_5p_11_reversal(results):
     return info["prediction"], info["conf_base"], "5p_dao_exclusive"
 
 def algo_5p_11_forward(results):
-    """Chỉ bet khi có pattern THUẬN (kể cả bán thuận mạnh)."""
     info = analyze_5p_1_1(results)
     if not info: return None
     if info["pattern_type"] not in ("thuan", "ban_thuan"): return None
@@ -534,10 +452,6 @@ def algo_5p_11_forward(results):
     return info["prediction"], info["conf_base"], "5p_thuan_exclusive"
 
 def algo_5p_micro_match(results):
-    """
-    Tìm lịch sử các lần xuất hiện micro 5P giống hiện tại.
-    Vote theo outcome trước đó.
-    """
     if len(results) < 10: return None
     cur_micro = tuple(results[:5])
     t = x = 0
@@ -555,26 +469,16 @@ def algo_5p_micro_match(results):
     return None
 
 def algo_5p_dao_streak(results):
-    """
-    Đếm số lần đảo liên tiếp trong 5 phiên gần nhất.
-    Nếu đảo ≥ 4 lần liên tiếp trên toàn cửa sổ → rất mạnh.
-    """
     if len(results) < 8: return None
-    # Đếm chuỗi đảo dài nhất từ đầu
     alt_run = 0
     for i in range(len(results)-1):
-        if results[i] != results[i+1]:
-            alt_run += 1
-        else:
-            break
-    if alt_run >= 5:  # 6 phiên đảo liên tiếp
-        return _opp(results[0]), 90, f"dao_run_{alt_run}"
-    if alt_run == 4:  # 5 phiên đảo hoàn hảo
-        return _opp(results[0]), 85, "dao_run_4"
+        if results[i] != results[i+1]: alt_run += 1
+        else: break
+    if alt_run >= 5: return _opp(results[0]), 90, f"dao_run_{alt_run}"
+    if alt_run == 4: return _opp(results[0]), 85, "dao_run_4"
     return None
 
 def algo_5p_thuan_streak(results):
-    """Đếm chuỗi thuận dài nhất."""
     if len(results) < 8: return None
     streak = _count_streak(results)
     if streak >= 6:
@@ -582,7 +486,7 @@ def algo_5p_thuan_streak(results):
     return None
 
 # =====================================================================
-# SUPPORT ALGOS (nhẹ, hỗ trợ)
+# SUPPORT
 # =====================================================================
 
 def algo_streak_break(results):
@@ -627,17 +531,15 @@ def algo_bayes(results, window=12):
 # =====================================================================
 
 ALGO_REGISTRY = [
-    # ═══ 5P CORE ═══
-    ("5p_11",         algo_5p_11_primary,       "core",    ["alternation", "streak"]),
-    ("5p_dao",        algo_5p_11_reversal,      "core",    ["alternation"]),
-    ("5p_thuan",      algo_5p_11_forward,       "core",    ["streak"]),
-    ("5p_micro",      algo_5p_micro_match,      "core",    []),
-    ("5p_dao_run",    algo_5p_dao_streak,       "core",    ["alternation"]),
-    ("5p_thuan_run",  algo_5p_thuan_streak,     "core",    ["streak"]),
-    # ═══ SUPPORT ═══
-    ("streak",        algo_streak_break,        "primary", ["streak"]),
-    ("zigzag",        algo_zigzag,              "primary", ["alternation"]),
-    ("bayes",         algo_bayes,               "aux",     ["mean_reversion"]),
+    ("5p_11",         algo_5p_11_primary,   "core",    ["alternation", "streak"]),
+    ("5p_dao",        algo_5p_11_reversal,  "core",    ["alternation"]),
+    ("5p_thuan",      algo_5p_11_forward,   "core",    ["streak"]),
+    ("5p_micro",      algo_5p_micro_match,  "core",    []),
+    ("5p_dao_run",    algo_5p_dao_streak,   "core",    ["alternation"]),
+    ("5p_thuan_run",  algo_5p_thuan_streak, "core",    ["streak"]),
+    ("streak",        algo_streak_break,    "primary", ["streak"]),
+    ("zigzag",        algo_zigzag,          "primary", ["alternation"]),
+    ("bayes",         algo_bayes,           "aux",     ["mean_reversion"]),
 ]
 
 # =====================================================================
@@ -672,15 +574,8 @@ def get_algorithm_accuracy(results):
     if not results: return {}
     return dict(_compute_accuracy_cached(tuple(results[:80])))
 
-# =====================================================================
-# ACCURACY THEO PATTERN 1-1 (meta-learning)
-# =====================================================================
-
 @lru_cache(maxsize=64)
 def _pattern_1_1_accuracy(hist_key):
-    """
-    Đo accuracy thực tế của từng pattern_type trên backtest.
-    """
     hist = list(hist_key)
     n = len(hist)
     bins = defaultdict(lambda: [0, 0])
@@ -706,10 +601,6 @@ def _pattern_1_1_accuracy(hist_key):
 def get_pattern_1_1_accuracy(results):
     if not results: return {}
     return dict(_pattern_1_1_accuracy(tuple(results[:60])))
-
-# =====================================================================
-# FALLBACK
-# =====================================================================
 
 def _fallback(results, algo_acc):
     if not results: return "Tài", 50, "fb"
@@ -757,7 +648,6 @@ def compute_prediction_v10(results, md5_db, algo_acc=None, pat_acc=None):
     filtered = [s for s in signals if s[5] >= 0.42]
     if len(filtered) < 2: filtered = signals
 
-    # Core boost rất mạnh — V10 tập trung vào 5P
     cat_boost = {"core": 2.2, "primary": 1.0, "aux": 0.6}
     st = sx = 0.0
     v_t = v_x = 0
@@ -788,7 +678,6 @@ def compute_prediction_v10(results, md5_db, algo_acc=None, pat_acc=None):
 
     conf = 50 + margin * 100
 
-    # Consensus
     tv = v_t + v_x
     agree = v_t if pred == "Tài" else v_x
     ratio = agree / tv if tv else 0
@@ -797,25 +686,16 @@ def compute_prediction_v10(results, md5_db, algo_acc=None, pat_acc=None):
     elif ratio >= 0.55: conf += 4
     elif ratio < 0.45: conf -= 6
 
-    # 5P pattern meta-learning boost
     if info5:
-        # Pattern accuracy
         p_acc = pat_acc.get(info5["pattern_type"], 0.5)
         if p_acc >= 0.65: conf += 8
         elif p_acc >= 0.55: conf += 4
         elif p_acc < 0.40: conf -= 5
-
-        # Pattern strength
         conf += int(info5["strength"] * 6)
-
-        # Core weight dominance
         cw = core_t if pred == "Tài" else core_x
         if cw > total * 0.4: conf += 8
         elif cw > total * 0.25: conf += 4
-
-        # Đảo/Thuận 1-1 hoàn hảo → boost tối đa
-        if info5["pattern_type"] in ("dao", "thuan"):
-            conf += 5
+        if info5["pattern_type"] in ("dao", "thuan"): conf += 5
 
     if regime == "streak" and margin > 0.35: conf += 4
     elif regime == "alternation" and margin < 0.15: conf -= 3
@@ -835,7 +715,6 @@ def apply_recovery_v10(pred, conf, loss_streak, results, algo_acc):
     regime = _regime(results) if results else "balanced"
     info5 = analyze_5p_1_1(results) if results else None
 
-    # Nếu pattern đang cực rõ (đảo/thuận hoàn hảo) → không flip dù thua
     if info5 and info5["pattern_type"] in ("dao", "thuan") and info5["strength"] >= 0.9:
         if conf >= 85:
             return pred, conf, False
@@ -863,27 +742,115 @@ def compute_loss_streak(valid, md5_db, algo_acc=None):
     return streak
 
 # =====================================================================
-# API
+# API FETCH — LINH HOẠT CHO API MỚI (macminim6)
 # =====================================================================
+
+def _parse_item(item):
+    """
+    Parser linh hoạt cho API macminim6.
+    Hỗ trợ nhiều biến thể field name.
+    """
+    # session id
+    phien = None
+    for k in ('id', 'sessionId', 'phien', 'issue', 'issueNumber'):
+        if k in item and item[k] is not None:
+            try:
+                phien = int(item[k])
+                break
+            except (ValueError, TypeError):
+                continue
+    if phien is None:
+        return None
+
+    # result
+    result_raw = None
+    for k in ('resultTruyenThong', 'result', 'ket_qua', 'ketQua', 'outcome'):
+        if k in item and item[k] is not None:
+            result_raw = str(item[k]).strip().upper()
+            break
+    if result_raw is None:
+        return None
+
+    # Normalize result → Tài / Xỉu
+    if result_raw in ('TAI', 'TÀI', 'T', '1', 'BIG'):
+        res = "Tài"
+    elif result_raw in ('XIU', 'XỈU', 'X', '0', 'SMALL'):
+        res = "Xỉu"
+    else:
+        return None
+
+    # dice
+    dices = item.get('dices') or item.get('dice') or item.get('xuc_xac') or [0, 0, 0]
+    if isinstance(dices, str):
+        try:
+            parts = dices.replace('-', ' ').replace('+', ' ').split()
+            dices = [int(p) for p in parts[:3]]
+        except Exception:
+            dices = [0, 0, 0]
+    if not isinstance(dices, list) or len(dices) < 3:
+        dices = [0, 0, 0]
+
+    total = item.get('point') or item.get('total') or item.get('tong')
+    if total is None:
+        try: total = sum(int(x) for x in dices[:3])
+        except Exception: total = 0
+
+    return {
+        'phien': phien,
+        'result': res,
+        'dice': f"{dices[0]} + {dices[1]} + {dices[2]}",
+        'total': total
+    }
 
 def fetch_sessions():
     try:
-        headers = {'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json'}
-        r = requests.get(API_URL_MD5, timeout=8, headers=headers)
-        if r.status_code == 200:
-            data = r.json()
-            if 'list' in data and data['list']:
-                rows = []
-                for item in data['list']:
-                    res = "Tài" if item['resultTruyenThong'] == "TAI" else "Xỉu"
-                    d = item.get('dices', [0, 0, 0])
-                    total = item.get('point', sum(d))
-                    rows.append({'phien': int(item['id']), 'result': res,
-                                 'dice': f"{d[0]} + {d[1]} + {d[2]}", 'total': total})
+        headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+                          '(KHTML, like Gecko) Chrome/120.0 Safari/537.36',
+            'Accept': 'application/json, text/plain, */*',
+            'Accept-Language': 'vi-VN,vi;q=0.9,en;q=0.8',
+            'Referer': 'https://wtxmd52.macminim6.online/',
+            'Origin': 'https://wtxmd52.macminim6.online',
+        }
+        r = requests.get(API_URL_MD5, timeout=10, headers=headers)
+        if r.status_code != 200:
+            print(f"[API STATUS]: {r.status_code}")
+            return [], False
+        data = r.json()
+
+        # Tìm list ở nhiều vị trí có thể
+        candidates = []
+        if isinstance(data, dict):
+            for k in ('list', 'data', 'sessions', 'result', 'items'):
+                v = data.get(k)
+                if isinstance(v, list): candidates.append(v)
+                elif isinstance(v, dict):
+                    for k2 in ('list', 'data', 'sessions', 'items'):
+                        v2 = v.get(k2)
+                        if isinstance(v2, list): candidates.append(v2)
+        elif isinstance(data, list):
+            candidates.append(data)
+
+        for arr in candidates:
+            if not arr: continue
+            rows = []
+            for item in arr:
+                parsed = _parse_item(item)
+                if parsed: rows.append(parsed)
+            if rows:
                 return rows, True
+        return [], False
+    except requests.exceptions.RequestException as e:
+        print(f"[API NET ERROR]: {e}")
+        return [], False
     except Exception as e:
         print(f"[API ERROR]: {e}")
-    return [], False
+        traceback.print_exc()
+        return [], False
+
+# =====================================================================
+# ROUTES
+# =====================================================================
 
 @app.route('/')
 def index():
@@ -1088,7 +1055,7 @@ def reset_api():
                 _compute_accuracy_cached.cache_clear()
                 _pattern_1_1_accuracy.cache_clear()
                 return jsonify({'status': 'success', 'reset_to': RESET_ID})
-        return jsonify({'status': 'error', 'message': 'Lỗi mạng'})
+        return jsonify({'status': 'error', 'message': 'Lỗi mạng hoặc API không phản hồi'})
     except Exception as e:
         return jsonify({'status': 'error', 'message': str(e)})
 
