@@ -1,10 +1,7 @@
 import os
-import math
-import hashlib
 import traceback
 from datetime import datetime
-from collections import defaultdict, Counter
-from functools import lru_cache
+from collections import defaultdict
 import requests
 from flask import Flask, render_template_string, jsonify
 from flask_cors import CORS
@@ -12,18 +9,13 @@ from flask_cors import CORS
 app = Flask(__name__)
 CORS(app)
 
-# ═══════════════════════════════════════════════════════════════════
-# API MỚI (V10.1)
-# ═══════════════════════════════════════════════════════════════════
 API_URL_MD5 = "https://wtxmd52.macminim6.online/v1/txmd5/lite-sessions?cp=R&cl=R&pf=web&at=2ef0a3e8a176e4d2e6a508c975b8ecfd"
 
 HISTORY_CACHE = {}
-MAX_CONFIDENCE = 97
-MIN_CONFIDENCE = 50
 RESET_ID = 0
 
 # =====================================================================
-# HTML TEMPLATE — V10.1 (giữ nguyên UI V10)
+# HTML — đơn giản, ổn định, không màu mè
 # =====================================================================
 HTML_TEMPLATE = """
 <!DOCTYPE html>
@@ -31,28 +23,21 @@ HTML_TEMPLATE = """
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>LE MINH MD5 V10.1 · 5P 1-1</title>
+<title>LE MINH MD5 V11</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 <style>
-    :root {
-        --bg:#0b1220; --panel:#131c2e; --panel-2:#182238;
-        --line:#243049; --txt:#e6edf7; --muted:#7d8aa3;
-        --tai:#4ea8ff; --xiu:#ff6b9d; --win:#35d07f;
-        --lose:#ff5c5c; --wait:#f0b429; --flip:#ff9640;
-        --dao:#a78bfa; --thuan:#22d3ee;
+    :root{
+        --bg:#0b1220;--panel:#131c2e;--panel-2:#182238;
+        --line:#243049;--txt:#e6edf7;--muted:#7d8aa3;
+        --tai:#4ea8ff;--xiu:#ff6b9d;--win:#35d07f;--lose:#ff5c5c;--wait:#f0b429;
     }
     *{box-sizing:border-box;margin:0;padding:0;font-family:'Inter',sans-serif;}
     body{background:var(--bg);color:var(--txt);min-height:100vh;padding-bottom:40px;-webkit-font-smoothing:antialiased;}
     .header{background:var(--panel);border-bottom:1px solid var(--line);padding:14px 20px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:100;}
-    .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:18px;letter-spacing:0.3px;}
+    .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:18px;}
     .brand .dot{width:9px;height:9px;border-radius:50%;background:var(--win);box-shadow:0 0 10px var(--win);animation:pulse 1.6s infinite;}
     .brand .tag{font-size:10px;font-weight:700;color:var(--muted);background:var(--panel-2);padding:3px 8px;border-radius:6px;border:1px solid var(--line);letter-spacing:0.6px;}
-    .brand .pat{font-size:10px;font-weight:800;padding:3px 10px;border-radius:6px;letter-spacing:0.5px;border:1px solid;}
-    .pat.dao{color:var(--dao);background:rgba(167,139,250,0.12);border-color:rgba(167,139,250,0.4);}
-    .pat.thuan{color:var(--thuan);background:rgba(34,211,238,0.12);border-color:rgba(34,211,238,0.4);}
-    .pat.honhop{color:var(--wait);background:rgba(240,180,41,0.12);border-color:rgba(240,180,41,0.4);}
-    .pat.none{color:var(--muted);background:var(--panel-2);border-color:var(--line);}
     .actions{display:flex;gap:8px;align-items:center;}
     .clock{font-size:12px;color:var(--muted);font-weight:600;margin-right:4px;}
     .btn{background:var(--panel-2);border:1px solid var(--line);color:var(--txt);height:34px;padding:0 12px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;transition:0.15s;display:inline-flex;align-items:center;gap:6px;}
@@ -74,8 +59,6 @@ HTML_TEMPLATE = """
     tbody tr:hover{background:rgba(255,255,255,0.015);}
     tr.next{background:rgba(78,168,255,0.06);}
     tr.next td:first-child{box-shadow:inset 3px 0 0 var(--tai);}
-    tr.next.flip{background:rgba(255,150,64,0.07);}
-    tr.next.flip td:first-child{box-shadow:inset 3px 0 0 var(--flip);}
     .pill{display:inline-block;padding:5px 12px;border-radius:14px;font-size:11px;font-weight:700;min-width:56px;letter-spacing:0.3px;}
     .p-tai{color:var(--tai);background:rgba(78,168,255,0.12);border:1px solid rgba(78,168,255,0.25);}
     .p-xiu{color:var(--xiu);background:rgba(255,107,157,0.12);border:1px solid rgba(255,107,157,0.25);}
@@ -84,16 +67,10 @@ HTML_TEMPLATE = """
     .conf{font-size:10px;color:var(--muted);font-weight:700;background:var(--panel-2);padding:2px 7px;border-radius:8px;}
     .conf.high{color:var(--win);background:rgba(53,208,127,0.1);}
     .conf.mid{color:var(--wait);background:rgba(240,180,41,0.1);}
-    .flip-tag{font-size:9px;font-weight:800;color:var(--flip);background:rgba(255,150,64,0.12);border:1px solid rgba(255,150,64,0.35);padding:1px 6px;border-radius:6px;letter-spacing:0.4px;margin-top:2px;animation:pulse 1.6s infinite;}
-    .pat-tag{font-size:9px;font-weight:700;padding:1px 6px;border-radius:6px;letter-spacing:0.3px;margin-top:2px;}
-    .pat-tag.dao{color:var(--dao);background:rgba(167,139,250,0.12);}
-    .pat-tag.thuan{color:var(--thuan);background:rgba(34,211,238,0.12);}
-    .pat-tag.honhop{color:var(--wait);background:rgba(240,180,41,0.12);}
     .status{font-size:11px;font-weight:700;padding:5px 10px;border-radius:12px;display:inline-flex;align-items:center;gap:4px;}
     .s-win{color:var(--win);background:rgba(53,208,127,0.1);}
     .s-lose{color:var(--lose);background:rgba(255,92,92,0.1);}
     .s-wait{color:var(--wait);background:rgba(240,180,41,0.1);animation:pulse 1.6s infinite;}
-    .s-flip{color:var(--flip);background:rgba(255,150,64,0.1);animation:pulse 1.6s infinite;}
     .s-none{color:var(--muted);}
     .dice{font-size:10px;color:var(--muted);font-weight:500;margin-top:3px;}
     .empty{text-align:center;padding:36px;color:var(--muted);font-size:13px;}
@@ -106,7 +83,6 @@ HTML_TEMPLATE = """
         .stat .val{font-size:17px;}
         .clock{display:none;}
         .brand{font-size:15px;}
-        .brand .pat{display:none;}
         .status{font-size:10px;padding:4px 7px;}
     }
 </style>
@@ -114,8 +90,7 @@ HTML_TEMPLATE = """
 <body>
 <div class="header">
     <div class="brand">
-        <span class="dot"></span> LE MINH <span class="tag">V10.1 · 5P</span>
-        <span class="pat none" id="pat-badge">—</span>
+        <span class="dot"></span> LE MINH <span class="tag">V11 · 5P 1-1</span>
     </div>
     <div class="actions">
         <span class="clock" id="clock">--:--:--</span>
@@ -153,23 +128,12 @@ function animate(el, target, suffix='') {
     }
     requestAnimationFrame(step);
 }
-function patternClass(pt){
-    if (!pt) return 'none';
-    if (pt.startsWith('dao') || pt.startsWith('perfect_alt') || pt.startsWith('strong_alt')) return 'dao';
-    if (pt.startsWith('thuan') || pt.startsWith('streak')) return 'thuan';
-    return 'honhop';
-}
 async function fetchData() {
     if (busy) return;
     try {
         const r = await fetch('/api/history',{cache:'no-store'});
         const data = await r.json();
         document.getElementById('clock').innerText = new Date().toLocaleTimeString('vi-VN');
-        const badge = document.getElementById('pat-badge');
-        if (data.pattern_label) {
-            badge.innerText = data.pattern_label;
-            badge.className = 'pat ' + patternClass(data.pattern_type);
-        } else { badge.innerText = '—'; badge.className = 'pat none'; }
         render(data.rows||[], data.stats||{});
     } catch(e){ console.error(e); }
 }
@@ -183,22 +147,16 @@ function render(rows, stats) {
     if (!rows.length){ tbody.innerHTML='<tr><td colspan="4" class="empty">Chưa có dữ liệu...</td></tr>'; return; }
     let html='';
     for (const row of rows){
-        let trCls='';
-        if (row.is_next) trCls = row.recovery_flipped ? 'class="next flip"' : 'class="next"';
+        const trCls = row.is_next ? 'class="next"' : '';
         let predPill = '<span class="pill p-none">—</span>';
         if (row.prediction==='Tài') predPill='<span class="pill p-tai">TÀI</span>';
         else if (row.prediction==='Xỉu') predPill='<span class="pill p-xiu">XỈU</span>';
         let confHtml='';
         if (row.conf && row.conf>0){
-            const cls = row.conf>=80?'conf high':(row.conf>=68?'conf mid':'conf');
+            const cls = row.conf>=75?'conf high':(row.conf>=65?'conf mid':'conf');
             confHtml = `<span class="${cls}">${row.conf}%</span>`;
         }
-        let flipHtml = row.recovery_flipped ? `<span class="flip-tag">⚡ FLIP</span>` : '';
-        let patHtml = '';
-        if (row.is_next && row.pattern_label) {
-            patHtml = `<span class="pat-tag ${patternClass(row.pattern_type)}">${row.pattern_label}</span>`;
-        }
-        const predCell = `<div class="meta">${predPill}${confHtml}${flipHtml}${patHtml}</div>`;
+        const predCell = `<div class="meta">${predPill}${confHtml}</div>`;
         let resPill = '<span class="pill p-none">—</span>';
         if (row.result==='Tài') resPill='<span class="pill p-tai">TÀI</span>';
         else if (row.result==='Xỉu') resPill='<span class="pill p-xiu">XỈU</span>';
@@ -210,7 +168,7 @@ function render(rows, stats) {
         }
         const resCell = `<div class="meta">${resPill}${diceHtml}</div>`;
         let stHtml;
-        if (row.is_next) stHtml = row.recovery_flipped ? '<span class="status s-flip">⚡ Đảo</span>' : '<span class="status s-wait">Chờ</span>';
+        if (row.is_next) stHtml = '<span class="status s-wait">Chờ</span>';
         else if (row.is_correct===true) stHtml='<span class="status s-win">✔ Thắng</span>';
         else if (row.is_correct===false) stHtml='<span class="status s-lose">✖ Thua</span>';
         else stHtml='<span class="status s-none">—</span>';
@@ -248,559 +206,82 @@ setInterval(fetchData, 5000);
 """
 
 # =====================================================================
-# UTILITIES
+# CORE — Thuật toán 5P đảo/thuận 1-1 (ĐƠN GIẢN, ỔN ĐỊNH)
 # =====================================================================
 
 def _opp(v): return "Xỉu" if v == "Tài" else "Tài"
 
-def _count_streak(results):
-    if not results: return 0
-    r0 = results[0]; c = 1
-    for r in results[1:]:
-        if r == r0: c += 1
-        else: break
-    return c
-
-def get_groups(results):
-    if not results: return []
-    g = []; cur = results[0]; c = 1
-    for r in results[1:]:
-        if r == cur: c += 1
-        else: g.append(c); cur = r; c = 1
-    g.append(c)
-    return g
-
-def _regime(results):
-    if len(results) < 5: return "balanced"
-    s = _count_streak(results)
-    a = sum(1 for i in range(min(5, len(results)-1)) if results[i] != results[i+1])
-    if a >= 4 and a > s: return "alternation"
-    if s >= 3: return "streak"
-    return "balanced"
-
-def _volatility(results, window=10):
-    if len(results) < window: return 0.5
-    seg = results[:window]
-    alt = sum(1 for i in range(len(seg)-1) if seg[i] != seg[i+1])
-    return alt / (window - 1)
-
-def encode_tx(results, length):
-    if not results or len(results) < length: return None
-    return "".join("T" if r == "Tài" else "X" for r in results[:length])
-
-def learn_md5_db(valid):
-    db = defaultdict(lambda: {"Tài": 0, "Xỉu": 0})
-    n = len(valid)
-    if n < 15: return db
-    for i in range(13, n):
-        hist = [v['result'] for v in valid[i-13:i]][::-1]
-        tx = encode_tx(hist, 13)
-        h = hashlib.md5(f"leminh_v10|{tx}".encode()).hexdigest()
-        db[h][valid[i]['result']] += 1
-    return db
-
-# =====================================================================
-# ═══════════ V10 CORE: 5P ĐẢO NGHỊCH / THUẬN 1-1 ═══════════
-# =====================================================================
-
-def analyze_5p_1_1(results):
+def predict_5p(results):
+    """
+    Thuật toán DUY NHẤT:
+      - 5 phiên đảo hoàn hảo (alt=4)  → dự đoán đảo tiếp (conf 90)
+      - 5 phiên gần đảo (alt=3)       → dự đoán đảo tiếp (conf 75)
+      - 5 phiên thuận hoàn hảo (alt=0)→ dự đoán break (conf 85)
+      - 5 phiên gần thuận (alt=1)     → dự đoán break (conf 70)
+      - Còn lại (alt=2)               → dự đoán đối lập phiên gần nhất (conf 60)
+    Trả về (pred, conf).
+    """
     if not results or len(results) < 5:
-        return None
+        if not results:
+            return "Tài", 50
+        return _opp(results[0]), 55
 
     seq = results[:5]
     alt = sum(1 for i in range(4) if seq[i] != seq[i+1])
     last = seq[0]
 
-    # ---- 1-1 PERFECT ĐẢO: alt == 4 ----
-    if alt == 4:
-        return {
-            "pattern_type": "dao", "strength": 1.0,
-            "pattern_label": "ĐẢO 1-1 HOÀN HẢO", "alt": 4, "seq": seq,
-            "prediction": _opp(last), "conf_base": 92,
-            "reason": "T-X-T-X-T hoặc X-T-X-T-X → tiếp tục đảo",
-        }
-
-    # ---- 1-1 PERFECT THUẬN: alt == 0 ----
-    if alt == 0:
-        full_streak = _count_streak(results)
-        if full_streak >= 7:
-            return {
-                "pattern_type": "thuan", "strength": 1.0,
-                "pattern_label": f"THUẬN {full_streak} CỰC DÀI", "alt": 0, "seq": seq,
-                "prediction": _opp(last), "conf_base": 90,
-                "reason": f"Chuỗi thuần {full_streak} → break",
-            }
-        if full_streak >= 6:
-            return {
-                "pattern_type": "thuan", "strength": 0.95,
-                "pattern_label": "THUẬN 6", "alt": 0, "seq": seq,
-                "prediction": _opp(last), "conf_base": 86,
-                "reason": "Chuỗi thuần 6 → break",
-            }
-        return {
-            "pattern_type": "thuan", "strength": 0.9,
-            "pattern_label": "THUẬN 5", "alt": 0, "seq": seq,
-            "prediction": _opp(last), "conf_base": 82,
-            "reason": "Chuỗi thuần 5 → break",
-        }
-
-    # ---- BÁN ĐẢO: alt == 3 ----
-    if alt == 3:
-        same_idx = [i for i in range(4) if seq[i] == seq[i+1]]
-        if same_idx:
-            idx = same_idx[0]
-            if idx == 0:
-                return {
-                    "pattern_type": "ban_dao", "strength": 0.85,
-                    "pattern_label": "BÁN ĐẢO ĐẦU", "alt": 3, "seq": seq,
-                    "prediction": _opp(last), "conf_base": 82,
-                    "reason": "3 phiên cuối đảo hoàn hảo → tiếp",
-                }
-            return {
-                "pattern_type": "ban_dao", "strength": 0.65,
-                "pattern_label": "BÁN ĐẢO GIỮA", "alt": 3, "seq": seq,
-                "prediction": _opp(last), "conf_base": 70,
-                "reason": "Gãy ở giữa → thiên đảo",
-            }
-        return {
-            "pattern_type": "ban_dao", "strength": 0.7,
-            "pattern_label": "BÁN ĐẢO", "alt": 3, "seq": seq,
-            "prediction": _opp(last), "conf_base": 74,
-            "reason": "Gần đảo",
-        }
-
-    # ---- BÁN THUẬN: alt == 1 ----
-    if alt == 1:
-        streak = _count_streak(results)
-        if streak >= 4:
-            return {
-                "pattern_type": "ban_thuan", "strength": 0.9,
-                "pattern_label": f"BÁN THUẬN {streak}", "alt": 1, "seq": seq,
-                "prediction": _opp(last), "conf_base": 80,
-                "reason": f"Gần thuần {streak} → break",
-            }
-        if streak >= 3:
-            return {
-                "pattern_type": "ban_thuan", "strength": 0.75,
-                "pattern_label": "BÁN THUẬN 3", "alt": 1, "seq": seq,
-                "prediction": _opp(last), "conf_base": 72,
-                "reason": "Gần thuần 3 → break",
-            }
-        return {
-            "pattern_type": "ban_thuan", "strength": 0.55,
-            "pattern_label": "BÁN THUẬN", "alt": 1, "seq": seq,
-            "prediction": _opp(last), "conf_base": 64,
-            "reason": "Chuỗi ngắn → break",
-        }
-
-    # ---- HỖN HỢP: alt == 2 ----
-    sym = (1 if seq[0] == seq[4] else 0) + (1 if seq[1] == seq[3] else 0)
-    if sym == 2:
-        return {
-            "pattern_type": "hon_hop", "strength": 0.7,
-            "pattern_label": "ĐỐI XỨNG", "alt": 2, "seq": seq,
-            "prediction": seq[2], "conf_base": 68,
-            "reason": "Đối xứng → dự đoán theo tâm",
-        }
-
-    tail3 = seq[:3]
-    tail_alt = sum(1 for i in range(2) if tail3[i] != tail3[i+1])
-    if tail_alt == 2:
-        return {
-            "pattern_type": "hon_hop", "strength": 0.75,
-            "pattern_label": "ĐUÔI ĐẢO", "alt": 2, "seq": seq,
-            "prediction": _opp(last), "conf_base": 72,
-            "reason": "3 phiên cuối đảo → tiếp",
-        }
-
-    if seq[0] == seq[1]:
-        return {
-            "pattern_type": "hon_hop", "strength": 0.5,
-            "pattern_label": "ĐUÔI THUẬN", "alt": 2, "seq": seq,
-            "prediction": _opp(last), "conf_base": 62,
-            "reason": "Đuôi thuận ngắn → break",
-        }
-
-    return {
-        "pattern_type": "hon_hop", "strength": 0.45,
-        "pattern_label": "HỖN HỢP", "alt": 2, "seq": seq,
-        "prediction": _opp(last), "conf_base": 58,
-        "reason": "Hỗn hợp → thiên break",
-    }
+    if alt == 4:                    # T-X-T-X-T hoàn hảo → đảo tiếp
+        return _opp(last), 90
+    if alt == 3:                    # gần đảo → đảo tiếp
+        return _opp(last), 75
+    if alt == 0:                    # T-T-T-T-T → break
+        return _opp(last), 85
+    if alt == 1:                    # gần thuận → break
+        return _opp(last), 70
+    # alt == 2: hỗn hợp → đối lập phiên gần nhất
+    return _opp(last), 60
 
 # =====================================================================
-# V10 ALGO — 5P ĐẢO/THUẬN
-# =====================================================================
-
-def algo_5p_11_primary(results):
-    info = analyze_5p_1_1(results)
-    if not info: return None
-    return info["prediction"], info["conf_base"], f"5p_{info['pattern_type']}"
-
-def algo_5p_11_reversal(results):
-    info = analyze_5p_1_1(results)
-    if not info: return None
-    if info["pattern_type"] not in ("dao", "ban_dao"): return None
-    if info["strength"] < 0.65: return None
-    return info["prediction"], info["conf_base"], "5p_dao_exclusive"
-
-def algo_5p_11_forward(results):
-    info = analyze_5p_1_1(results)
-    if not info: return None
-    if info["pattern_type"] not in ("thuan", "ban_thuan"): return None
-    if info["strength"] < 0.7: return None
-    return info["prediction"], info["conf_base"], "5p_thuan_exclusive"
-
-def algo_5p_micro_match(results):
-    if len(results) < 10: return None
-    cur_micro = tuple(results[:5])
-    t = x = 0
-    for i in range(5, len(results)):
-        if tuple(results[i:i+5]) == cur_micro:
-            if results[i-1] == "Tài": t += 1
-            else: x += 1
-    total = t + x
-    if total < 2: return None
-    p_t = t / total
-    if p_t >= 0.7:
-        return "Tài", 22 + min(total, 5) * 3, f"5p_micro_T_{total}"
-    if p_t <= 0.3:
-        return "Xỉu", 22 + min(total, 5) * 3, f"5p_micro_X_{total}"
-    return None
-
-def algo_5p_dao_streak(results):
-    if len(results) < 8: return None
-    alt_run = 0
-    for i in range(len(results)-1):
-        if results[i] != results[i+1]: alt_run += 1
-        else: break
-    if alt_run >= 5: return _opp(results[0]), 90, f"dao_run_{alt_run}"
-    if alt_run == 4: return _opp(results[0]), 85, "dao_run_4"
-    return None
-
-def algo_5p_thuan_streak(results):
-    if len(results) < 8: return None
-    streak = _count_streak(results)
-    if streak >= 6:
-        return _opp(results[0]), 85, f"thuan_break_{streak}"
-    return None
-
-# =====================================================================
-# SUPPORT
-# =====================================================================
-
-def algo_streak_break(results):
-    if len(results) < 6: return None
-    s = _count_streak(results); v = results[0]
-    if s >= 7: return _opp(v), 84, "st7"
-    if s >= 6: return _opp(v), 80, "st6"
-    if s >= 5: return _opp(v), 74, "st5"
-    return None
-
-def algo_zigzag(results):
-    if len(results) < 6: return None
-    g = get_groups(results)
-    if len(g) < 3: return None
-    if g[0] == 2 and g[1] == 2 and g[2] == 2: return _opp(results[0]), 74, "zz222"
-    if g[0] == 3 and g[1] == 3 and g[2] == 3: return _opp(results[0]), 70, "zz333"
-    return None
-
-def algo_md5_deep(results, md5_db):
-    if len(results) < 13: return None
-    tx = encode_tx(results, 13)
-    h = hashlib.md5(f"leminh_v10|{tx}".encode()).hexdigest()
-    if h in md5_db:
-        c = md5_db[h]; total = c["Tài"] + c["Xỉu"]
-        if total >= 2:
-            p = (c["Tài"] + 1) / (total + 2)
-            if p >= 0.65: return "Tài", 22, "md5"
-            if p <= 0.35: return "Xỉu", 22, "md5"
-    return None
-
-def algo_bayes(results, window=12):
-    if len(results) < window: return None
-    seg = results[:window]
-    t = sum(1 for r in seg if r == "Tài")
-    p = (t + 2) / (window + 4)
-    if p >= 0.72: return "Tài", int(50 + (p - 0.5) * 80), "bay_T"
-    if p <= 0.28: return "Xỉu", int(50 + (0.5 - p) * 80), "bay_X"
-    return None
-
-# =====================================================================
-# REGISTRY V10
-# =====================================================================
-
-ALGO_REGISTRY = [
-    ("5p_11",         algo_5p_11_primary,   "core",    ["alternation", "streak"]),
-    ("5p_dao",        algo_5p_11_reversal,  "core",    ["alternation"]),
-    ("5p_thuan",      algo_5p_11_forward,   "core",    ["streak"]),
-    ("5p_micro",      algo_5p_micro_match,  "core",    []),
-    ("5p_dao_run",    algo_5p_dao_streak,   "core",    ["alternation"]),
-    ("5p_thuan_run",  algo_5p_thuan_streak, "core",    ["streak"]),
-    ("streak",        algo_streak_break,    "primary", ["streak"]),
-    ("zigzag",        algo_zigzag,          "primary", ["alternation"]),
-    ("bayes",         algo_bayes,           "aux",     ["mean_reversion"]),
-]
-
-# =====================================================================
-# ACCURACY
-# =====================================================================
-
-@lru_cache(maxsize=128)
-def _compute_accuracy_cached(results_key):
-    results = list(results_key)
-    n = len(results)
-    if n < 15:
-        return tuple((name, 0.5) for name, _, _, _ in ALGO_REGISTRY)
-    max_steps = min(40, n - 10)
-    accs = {}
-    for name, fn, _, _ in ALGO_REGISTRY:
-        wins = total = 0
-        for i in range(max_steps):
-            hist = results[i+1:]
-            if len(hist) < 5: break
-            actual = results[i]
-            try:
-                sig = fn(hist)
-            except Exception:
-                continue
-            if sig is None: continue
-            total += 1
-            if sig[0] == actual: wins += 1
-        accs[name] = wins / total if total >= 3 else 0.5
-    return tuple(accs.items())
-
-def get_algorithm_accuracy(results):
-    if not results: return {}
-    return dict(_compute_accuracy_cached(tuple(results[:80])))
-
-@lru_cache(maxsize=64)
-def _pattern_1_1_accuracy(hist_key):
-    hist = list(hist_key)
-    n = len(hist)
-    bins = defaultdict(lambda: [0, 0])
-    if n < 20:
-        return tuple((k, 0.5) for k in ["dao","thuan","ban_dao","ban_thuan","hon_hop"])
-    max_steps = min(40, n - 6)
-    for i in range(max_steps):
-        h = hist[i+1:]
-        if len(h) < 5: break
-        info = analyze_5p_1_1(h)
-        if not info: continue
-        actual = hist[i]
-        p = info["prediction"]
-        b = info["pattern_type"]
-        bins[b][0] += 1 if p == actual else 0
-        bins[b][1] += 1
-    out = {}
-    for k in ["dao","thuan","ban_dao","ban_thuan","hon_hop"]:
-        w, t = bins.get(k, [0, 0])
-        out[k] = w / t if t >= 3 else 0.5
-    return tuple(out.items())
-
-def get_pattern_1_1_accuracy(results):
-    if not results: return {}
-    return dict(_pattern_1_1_accuracy(tuple(results[:60])))
-
-def _fallback(results, algo_acc):
-    if not results: return "Tài", 50, "fb"
-    n = len(results); s = _count_streak(results); last = results[0]
-    g = get_groups(results)
-    if s >= 4: return _opp(last), 60, "fb_st"
-    if len(g) >= 3 and all(x <= 2 for x in g[:3]): return _opp(last), 58, "fb_alt"
-    t_all = sum(1 for r in results if r == "Tài"); p = t_all / n
-    if p > 0.55: return "Xỉu", 52, "fb_pp"
-    if p < 0.45: return "Tài", 52, "fb_pp"
-    return _opp(last), 51, "fb_op"
-
-# =====================================================================
-# V10 ENGINE
-# =====================================================================
-
-def compute_prediction_v10(results, md5_db, algo_acc=None, pat_acc=None):
-    if not results: return "Tài", 50, "empty"
-    if len(results) == 1: return _opp(results[0]), 55, "single"
-
-    if algo_acc is None: algo_acc = get_algorithm_accuracy(results)
-    if pat_acc is None: pat_acc = get_pattern_1_1_accuracy(results)
-
-    info5 = analyze_5p_1_1(results)
-    regime = _regime(results)
-
-    signals = []
-    for name, fn, cat, tags in ALGO_REGISTRY:
-        try:
-            sig = fn(results)
-            if sig:
-                signals.append((name, cat, tags, sig[0], sig[1], algo_acc.get(name, 0.5)))
-        except Exception:
-            continue
-    try:
-        sig = algo_md5_deep(results, md5_db)
-        if sig:
-            signals.append(("md5", "aux", [], sig[0], sig[1], algo_acc.get("md5", 0.5)))
-    except Exception:
-        pass
-
-    if not signals:
-        return _fallback(results, algo_acc)
-
-    filtered = [s for s in signals if s[5] >= 0.42]
-    if len(filtered) < 2: filtered = signals
-
-    cat_boost = {"core": 2.2, "primary": 1.0, "aux": 0.6}
-    st = sx = 0.0
-    v_t = v_x = 0
-    core_t = core_x = 0.0
-
-    for name, cat, tags, pred, weight, acc in filtered:
-        acc_m = 1.0 + (acc - 0.5) * 2.8
-        cat_m = cat_boost.get(cat, 1.0)
-        reg_m = 1.0
-        if regime == "streak" and "streak" in tags: reg_m = 1.5
-        elif regime == "alternation" and "alternation" in tags: reg_m = 1.6
-
-        fw = weight * acc_m * cat_m * reg_m
-        if pred == "Tài":
-            st += fw; v_t += 1
-            if cat == "core": core_t += fw
-        else:
-            sx += fw; v_x += 1
-            if cat == "core": core_x += fw
-
-    total = st + sx
-    if total <= 0:
-        return _fallback(results, algo_acc)
-
-    if st > sx: pred = "Tài"; margin = (st - sx) / total
-    elif sx > st: pred = "Xỉu"; margin = (sx - st) / total
-    else: return _fallback(results, algo_acc)
-
-    conf = 50 + margin * 100
-
-    tv = v_t + v_x
-    agree = v_t if pred == "Tài" else v_x
-    ratio = agree / tv if tv else 0
-    if ratio >= 0.85: conf += 14
-    elif ratio >= 0.70: conf += 9
-    elif ratio >= 0.55: conf += 4
-    elif ratio < 0.45: conf -= 6
-
-    if info5:
-        p_acc = pat_acc.get(info5["pattern_type"], 0.5)
-        if p_acc >= 0.65: conf += 8
-        elif p_acc >= 0.55: conf += 4
-        elif p_acc < 0.40: conf -= 5
-        conf += int(info5["strength"] * 6)
-        cw = core_t if pred == "Tài" else core_x
-        if cw > total * 0.4: conf += 8
-        elif cw > total * 0.25: conf += 4
-        if info5["pattern_type"] in ("dao", "thuan"): conf += 5
-
-    if regime == "streak" and margin > 0.35: conf += 4
-    elif regime == "alternation" and margin < 0.15: conf -= 3
-
-    if margin < 0.05: conf = min(conf, 55)
-
-    conf = max(MIN_CONFIDENCE, min(MAX_CONFIDENCE, int(round(conf))))
-    return pred, conf, f"{pred.lower()}_v10"
-
-def apply_recovery_v10(pred, conf, loss_streak, results, algo_acc):
-    if pred is None:
-        pred, conf, _ = _fallback(results, algo_acc)
-        return pred, conf, False
-    if loss_streak < 2:
-        return pred, conf, False
-
-    regime = _regime(results) if results else "balanced"
-    info5 = analyze_5p_1_1(results) if results else None
-
-    if info5 and info5["pattern_type"] in ("dao", "thuan") and info5["strength"] >= 0.9:
-        if conf >= 85:
-            return pred, conf, False
-
-    if loss_streak == 2:
-        if conf >= 86 or (regime == "alternation" and conf >= 80):
-            return pred, conf, False
-        return _opp(pred), min(MAX_CONFIDENCE, max(conf, 72)), True
-
-    if loss_streak == 3:
-        return _opp(pred), min(MAX_CONFIDENCE, max(74, conf + 8)), True
-
-    return _opp(pred), min(MAX_CONFIDENCE, max(76, conf + 12)), True
-
-def compute_loss_streak(valid, md5_db, algo_acc=None):
-    if len(valid) < 5: return 0
-    streak = 0
-    for i in range(len(valid) - 1, max(2, len(valid) - 8), -1):
-        if i < 3: break
-        hist = [v['result'] for v in valid[:i]][::-1]
-        pred, _, _ = compute_prediction_v10(hist, md5_db, algo_acc=algo_acc)
-        if pred is None: continue
-        if pred == valid[i]['result']: break
-        streak += 1
-    return streak
-
-# =====================================================================
-# API FETCH — LINH HOẠT CHO API MỚI (macminim6)
+# API FETCH (giữ parser linh hoạt V10.1)
 # =====================================================================
 
 def _parse_item(item):
-    """
-    Parser linh hoạt cho API macminim6.
-    Hỗ trợ nhiều biến thể field name.
-    """
-    # session id
     phien = None
     for k in ('id', 'sessionId', 'phien', 'issue', 'issueNumber'):
         if k in item and item[k] is not None:
             try:
-                phien = int(item[k])
-                break
+                phien = int(item[k]); break
             except (ValueError, TypeError):
                 continue
-    if phien is None:
-        return None
+    if phien is None: return None
 
-    # result
     result_raw = None
     for k in ('resultTruyenThong', 'result', 'ket_qua', 'ketQua', 'outcome'):
         if k in item and item[k] is not None:
-            result_raw = str(item[k]).strip().upper()
-            break
-    if result_raw is None:
-        return None
+            result_raw = str(item[k]).strip().upper(); break
+    if result_raw is None: return None
 
-    # Normalize result → Tài / Xỉu
-    if result_raw in ('TAI', 'TÀI', 'T', '1', 'BIG'):
-        res = "Tài"
-    elif result_raw in ('XIU', 'XỈU', 'X', '0', 'SMALL'):
-        res = "Xỉu"
-    else:
-        return None
+    if result_raw in ('TAI','TÀI','T','1','BIG'): res = "Tài"
+    elif result_raw in ('XIU','XỈU','X','0','SMALL'): res = "Xỉu"
+    else: return None
 
-    # dice
-    dices = item.get('dices') or item.get('dice') or item.get('xuc_xac') or [0, 0, 0]
+    dices = item.get('dices') or item.get('dice') or item.get('xuc_xac') or [0,0,0]
     if isinstance(dices, str):
         try:
             parts = dices.replace('-', ' ').replace('+', ' ').split()
             dices = [int(p) for p in parts[:3]]
         except Exception:
-            dices = [0, 0, 0]
+            dices = [0,0,0]
     if not isinstance(dices, list) or len(dices) < 3:
-        dices = [0, 0, 0]
+        dices = [0,0,0]
 
     total = item.get('point') or item.get('total') or item.get('tong')
     if total is None:
         try: total = sum(int(x) for x in dices[:3])
         except Exception: total = 0
 
-    return {
-        'phien': phien,
-        'result': res,
-        'dice': f"{dices[0]} + {dices[1]} + {dices[2]}",
-        'total': total
-    }
+    return {'phien': phien, 'result': res,
+            'dice': f"{dices[0]} + {dices[1]} + {dices[2]}", 'total': total}
 
 def fetch_sessions():
     try:
@@ -814,39 +295,29 @@ def fetch_sessions():
         }
         r = requests.get(API_URL_MD5, timeout=10, headers=headers)
         if r.status_code != 200:
-            print(f"[API STATUS]: {r.status_code}")
-            return [], False
+            print(f"[API STATUS]: {r.status_code}"); return [], False
         data = r.json()
-
-        # Tìm list ở nhiều vị trí có thể
         candidates = []
         if isinstance(data, dict):
-            for k in ('list', 'data', 'sessions', 'result', 'items'):
+            for k in ('list','data','sessions','result','items'):
                 v = data.get(k)
                 if isinstance(v, list): candidates.append(v)
                 elif isinstance(v, dict):
-                    for k2 in ('list', 'data', 'sessions', 'items'):
+                    for k2 in ('list','data','sessions','items'):
                         v2 = v.get(k2)
                         if isinstance(v2, list): candidates.append(v2)
         elif isinstance(data, list):
             candidates.append(data)
-
         for arr in candidates:
             if not arr: continue
             rows = []
             for item in arr:
                 parsed = _parse_item(item)
                 if parsed: rows.append(parsed)
-            if rows:
-                return rows, True
-        return [], False
-    except requests.exceptions.RequestException as e:
-        print(f"[API NET ERROR]: {e}")
+            if rows: return rows, True
         return [], False
     except Exception as e:
-        print(f"[API ERROR]: {e}")
-        traceback.print_exc()
-        return [], False
+        print(f"[API ERROR]: {e}"); return [], False
 
 # =====================================================================
 # ROUTES
@@ -865,59 +336,44 @@ def history():
             for row in raw: HISTORY_CACHE[row['phien']] = row
             for k in [k for k in HISTORY_CACHE if k < RESET_ID]:
                 del HISTORY_CACHE[k]
+
         valid = sorted(HISTORY_CACHE.values(), key=lambda x: x['phien'])
         if not valid:
-            return jsonify({'rows': [], 'stats': {'total': 0, 'correct': 0},
-                            'pattern_label': None, 'pattern_type': None})
+            return jsonify({'rows': [], 'stats': {'total': 0, 'correct': 0}})
 
-        md5_db = learn_md5_db(valid)
         results = [v['result'] for v in valid][::-1]
-        algo_acc = get_algorithm_accuracy(results)
-        pat_acc = get_pattern_1_1_accuracy(results)
-        loss_streak = compute_loss_streak(valid, md5_db, algo_acc=algo_acc)
-        info5 = analyze_5p_1_1(results)
 
         out = []
         correct_count = total_past = 0
 
-        bp, bc, _ = compute_prediction_v10(results, md5_db, algo_acc=algo_acc, pat_acc=pat_acc)
-        np_, nc, flip = apply_recovery_v10(bp, bc, loss_streak, results, algo_acc)
+        # Phiên tiếp theo
+        next_pred, next_conf = predict_5p(results)
         out.append({
             'phien': valid[-1]['phien'] + 1, 'is_next': True,
-            'prediction': np_, 'result': 'Chờ...', 'dice': "? + ? + ?",
-            'is_correct': None, 'conf': nc,
-            'recovery_flipped': flip, 'loss_streak': loss_streak,
-            'pattern_label': info5['pattern_label'] if info5 else None,
-            'pattern_type': info5['pattern_type'] if info5 else None
+            'prediction': next_pred, 'result': 'Chờ...', 'dice': "? + ? + ?",
+            'is_correct': None, 'conf': next_conf
         })
 
+        # Lịch sử 150 phiên
         for i in range(len(valid) - 1, max(-1, len(valid) - 150), -1):
             hist = [v['result'] for v in valid[:i]][::-1]
             if len(hist) >= 3:
-                p, c, _ = compute_prediction_v10(hist, md5_db, algo_acc=algo_acc, pat_acc=pat_acc)
-                if p is None:
-                    p, c, _ = _fallback(hist, algo_acc)
+                p, c = predict_5p(hist)
                 is_c = (p == valid[i]['result'])
             else:
                 p, c, is_c = "-", 0, None
+
             if is_c is not None:
                 total_past += 1
                 if is_c: correct_count += 1
+
             out.append({
                 'phien': valid[i]['phien'], 'is_next': False,
                 'prediction': p, 'result': valid[i]['result'],
-                'dice': valid[i]['dice'], 'is_correct': is_c,
-                'conf': c, 'recovery_flipped': False,
-                'pattern_label': None, 'pattern_type': None
+                'dice': valid[i]['dice'], 'is_correct': is_c, 'conf': c
             })
 
-        return jsonify({
-            'rows': out, 'stats': {'total': total_past, 'correct': correct_count},
-            'pattern_label': info5['pattern_label'] if info5 else None,
-            'pattern_type': info5['pattern_type'] if info5 else None,
-            'pattern_strength': round(info5['strength'], 2) if info5 else None,
-            'pattern_seq': "".join("T" if r == "Tài" else "X" for r in info5['seq']) if info5 else None
-        })
+        return jsonify({'rows': out, 'stats': {'total': total_past, 'correct': correct_count}})
     except Exception as e:
         traceback.print_exc()
         return jsonify({'error': str(e), 'rows': [], 'stats': {'total': 0, 'correct': 0}})
@@ -935,66 +391,15 @@ def predict():
         if not valid: return jsonify({'error': 'Chưa có dữ liệu'})
 
         results = [v['result'] for v in valid][::-1]
-        md5_db = learn_md5_db(valid)
-        algo_acc = get_algorithm_accuracy(results)
-        pat_acc = get_pattern_1_1_accuracy(results)
-        loss_streak = compute_loss_streak(valid, md5_db, algo_acc=algo_acc)
-
-        bp, bc, method = compute_prediction_v10(results, md5_db, algo_acc=algo_acc, pat_acc=pat_acc)
-        pred, conf, flip = apply_recovery_v10(bp, bc, loss_streak, results, algo_acc)
-        info5 = analyze_5p_1_1(results)
+        pred, conf = predict_5p(results)
 
         return jsonify({
-            'last_phien': valid[-1]['phien'], 'next_phien': valid[-1]['phien'] + 1,
-            'prediction': pred, 'confidence': conf, 'method': method,
-            'status': 'predict', 'recovery_flipped': flip, 'loss_streak': loss_streak,
-            'pattern_type': info5['pattern_type'] if info5 else None,
-            'pattern_label': info5['pattern_label'] if info5 else None,
-            'pattern_strength': round(info5['strength'], 2) if info5 else None,
-            'pattern_reason': info5['reason'] if info5 else None,
-            'seq_5p': "".join("T" if r == "Tài" else "X" for r in info5['seq']) if info5 else None,
-            'alt_5p': info5['alt'] if info5 else None,
-            'volatility': round(_volatility(results), 2),
-            'regime': _regime(results),
+            'last_phien': valid[-1]['phien'],
+            'next_phien': valid[-1]['phien'] + 1,
+            'prediction': pred,
+            'confidence': conf,
+            'status': 'predict',
             'timestamp': datetime.now().isoformat()
-        })
-    except Exception as e:
-        return jsonify({'error': str(e)})
-
-@app.route('/api/accuracy')
-def accuracy_api():
-    try:
-        raw, _ = fetch_sessions()
-        if raw:
-            for row in raw: HISTORY_CACHE[row['phien']] = row
-            for k in [k for k in HISTORY_CACHE if k < RESET_ID]:
-                del HISTORY_CACHE[k]
-        valid = sorted(HISTORY_CACHE.values(), key=lambda x: x['phien'])
-        if not valid: return jsonify({'error': 'Chưa có dữ liệu'})
-        results = [v['result'] for v in valid][::-1]
-        accs = get_algorithm_accuracy(results)
-        pat_acc = get_pattern_1_1_accuracy(results)
-        info5 = analyze_5p_1_1(results)
-        return jsonify({
-            'total_results': len(results),
-            'regime': _regime(results),
-            'volatility': round(_volatility(results), 2),
-            'pattern_current': {
-                'type': info5['pattern_type'] if info5 else None,
-                'label': info5['pattern_label'] if info5 else None,
-                'seq': "".join("T" if r == "Tài" else "X" for r in info5['seq']) if info5 else None,
-                'strength': round(info5['strength'], 2) if info5 else None,
-            } if info5 else None,
-            'algorithms': [
-                {'name': n, 'accuracy': round(a * 100, 1),
-                 'status': 'trusted' if a >= 0.55 else ('neutral' if a >= 0.45 else 'anti')}
-                for n, a in sorted(accs.items(), key=lambda x: -x[1])
-            ],
-            'pattern_accuracy': [
-                {'pattern': k, 'accuracy': round(v * 100, 1),
-                 'status': 'trusted' if v >= 0.60 else ('neutral' if v >= 0.45 else 'anti')}
-                for k, v in sorted(pat_acc.items(), key=lambda x: -x[1])
-            ]
         })
     except Exception as e:
         return jsonify({'error': str(e)})
@@ -1013,30 +418,17 @@ def lc79_api():
         if not valid:
             return jsonify({'id': '@cskhleminh', 'phien': '-', 'du_doan': '-',
                             'do_tin_cay': '0%', 'status': 'skip'})
+
         results = [v['result'] for v in valid][::-1]
-        md5_db = learn_md5_db(valid)
-        algo_acc = get_algorithm_accuracy(results)
-        pat_acc = get_pattern_1_1_accuracy(results)
-        loss_streak = compute_loss_streak(valid, md5_db, algo_acc=algo_acc)
-        bp, bc, method = compute_prediction_v10(results, md5_db, algo_acc=algo_acc, pat_acc=pat_acc)
-        pred, conf, flip = apply_recovery_v10(bp, bc, loss_streak, results, algo_acc)
-        if pred is None:
-            pred, conf, method = _fallback(results, algo_acc)
-        info5 = analyze_5p_1_1(results)
-        g = get_groups(results)
-        lich_su = "-" + "-".join(str(x) for x in g[:4])
+        pred, conf = predict_5p(results)
+
         return jsonify({
-            'id': '@cskhleminh', 'phien': str(valid[-1]['phien'] + 1),
+            'id': '@cskhleminh',
+            'phien': str(valid[-1]['phien'] + 1),
             'ket_qua': f"{valid[-1]['result'].lower()} {valid[-1]['dice'].replace(' + ', '-')}",
-            'du_doan': pred, 'do_tin_cay': f"{conf}%", 'status': 'predict',
-            'method': method,
-            'pattern_type': info5['pattern_type'] if info5 else None,
-            'pattern_label': info5['pattern_label'] if info5 else None,
-            'pattern_reason': info5['reason'] if info5 else None,
-            'seq_5p': "".join("T" if r == "Tài" else "X" for r in info5['seq']) if info5 else None,
-            'alt_5p': info5['alt'] if info5 else None,
-            'volatility': round(_volatility(results), 2),
-            'lich_su': lich_su, 'auto_flip': flip, 'chuoi_thua': loss_streak
+            'du_doan': pred,
+            'do_tin_cay': f"{conf}%",
+            'status': 'predict'
         })
     except Exception as e:
         return jsonify({'id': '@cskhleminh', 'phien': '-', 'du_doan': '-',
@@ -1052,10 +444,8 @@ def reset_api():
             if valid:
                 RESET_ID = valid[-1]['phien']
                 HISTORY_CACHE = {valid[-1]['phien']: valid[-1]}
-                _compute_accuracy_cached.cache_clear()
-                _pattern_1_1_accuracy.cache_clear()
                 return jsonify({'status': 'success', 'reset_to': RESET_ID})
-        return jsonify({'status': 'error', 'message': 'Lỗi mạng hoặc API không phản hồi'})
+        return jsonify({'status': 'error', 'message': 'Lỗi mạng'})
     except Exception as e:
         return jsonify({'status': 'error', 'message': str(e)})
 
