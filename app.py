@@ -1,7 +1,9 @@
 import os
+import math
 import traceback
 from datetime import datetime
 from collections import defaultdict
+from functools import lru_cache
 import requests
 from flask import Flask, render_template_string, jsonify
 from flask_cors import CORS
@@ -15,7 +17,7 @@ HISTORY_CACHE = {}
 RESET_ID = 0
 
 # =====================================================================
-# HTML — đơn giản, ổn định, không màu mè
+# HTML — V12 (giữ V11, thêm cột thống kê pattern gọn)
 # =====================================================================
 HTML_TEMPLATE = """
 <!DOCTYPE html>
@@ -23,7 +25,7 @@ HTML_TEMPLATE = """
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>LE MINH MD5 V11</title>
+<title>LE MINH MD5 V12</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 <style>
@@ -90,7 +92,7 @@ HTML_TEMPLATE = """
 <body>
 <div class="header">
     <div class="brand">
-        <span class="dot"></span> LE MINH <span class="tag">V11 · 5P 1-1</span>
+        <span class="dot"></span> LE MINH <span class="tag">V12 · 5P APC</span>
     </div>
     <div class="actions">
         <span class="clock" id="clock">--:--:--</span>
@@ -153,7 +155,7 @@ function render(rows, stats) {
         else if (row.prediction==='Xỉu') predPill='<span class="pill p-xiu">XỈU</span>';
         let confHtml='';
         if (row.conf && row.conf>0){
-            const cls = row.conf>=75?'conf high':(row.conf>=65?'conf mid':'conf');
+            const cls = row.conf>=75?'conf high':(row.conf>=62?'conf mid':'conf');
             confHtml = `<span class="${cls}">${row.conf}%</span>`;
         }
         const predCell = `<div class="meta">${predPill}${confHtml}</div>`;
@@ -206,43 +208,208 @@ setInterval(fetchData, 5000);
 """
 
 # =====================================================================
-# CORE — Thuật toán 5P đảo/thuận 1-1 (ĐƠN GIẢN, ỔN ĐỊNH)
+# CORE UTILITIES
 # =====================================================================
 
 def _opp(v): return "Xỉu" if v == "Tài" else "Tài"
 
-def predict_5p(results):
-    """
-    Thuật toán DUY NHẤT:
-      - 5 phiên đảo hoàn hảo (alt=4)  → dự đoán đảo tiếp (conf 90)
-      - 5 phiên gần đảo (alt=3)       → dự đoán đảo tiếp (conf 75)
-      - 5 phiên thuận hoàn hảo (alt=0)→ dự đoán break (conf 85)
-      - 5 phiên gần thuận (alt=1)     → dự đoán break (conf 70)
-      - Còn lại (alt=2)               → dự đoán đối lập phiên gần nhất (conf 60)
-    Trả về (pred, conf).
-    """
-    if not results or len(results) < 5:
-        if not results:
-            return "Tài", 50
-        return _opp(results[0]), 55
-
-    seq = results[:5]
-    alt = sum(1 for i in range(4) if seq[i] != seq[i+1])
-    last = seq[0]
-
-    if alt == 4:                    # T-X-T-X-T hoàn hảo → đảo tiếp
-        return _opp(last), 90
-    if alt == 3:                    # gần đảo → đảo tiếp
-        return _opp(last), 75
-    if alt == 0:                    # T-T-T-T-T → break
-        return _opp(last), 85
-    if alt == 1:                    # gần thuận → break
-        return _opp(last), 70
-    # alt == 2: hỗn hợp → đối lập phiên gần nhất
-    return _opp(last), 60
+def _alt_count(seq):
+    return sum(1 for i in range(len(seq)-1) if seq[i] != seq[i+1])
 
 # =====================================================================
-# API FETCH (giữ parser linh hoạt V10.1)
+# V12 CORE — Adaptive Pattern Confidence (APC)
+# =====================================================================
+# Ý tưởng: thay vì hard-code conf cho mỗi alt (90/75/85/70/60),
+# đo accuracy thực tế của từng loại pattern trên lịch sử gần đây.
+#
+# Cách hoạt động:
+#   1. Duyệt ngược N phiên gần nhất
+#   2. Ở mỗi vị trí, xác định alt_level của 5 phiên trước đó
+#   3. So sánh dự đoán của pattern đó với kết quả thực tế
+#   4. Tính accuracy theo từng alt_level: alt4, alt3, alt2, alt1, alt0
+#   5. Conf = Bayesian smoothed accuracy (prior = 50%, weight = 5 mẫu)
+#   6. Conf cuối = clamp(52..92)
+
+@lru_cache(maxsize=64)
+def _pattern_accuracy_cached(hist_key):
+    """
+    Trả tuple((alt_level, accuracy), ...) cho 5 mức alt.
+    Dùng Bayesian smoothing tránh overfit khi mẫu ít.
+    """
+    hist = list(hist_key)
+    n = len(hist)
+    # alt_levels: 0..4
+    # Mỗi level: [wins, total]
+    stats = {a: [0, 0] for a in range(5)}
+
+    if n < 10:
+        return tuple((a, 0.5) for a in range(5))
+
+    # Cần ít nhất 5 phiên trước để tính alt
+    # Duyệt i từ 5 đến n-1 (kết quả tại i)
+    max_steps = min(120, n - 5)
+    for i in range(max_steps):
+        # 5 phiên trước kết quả tại vị trí i
+        # hist[0] = gần nhất, hist[i] = kết quả cần đoán
+        # 5 phiên "biết trước" là hist[i+1 : i+6]
+        if i + 6 > n:
+            break
+        window = hist[i+1:i+6]  # 5 phiên gần nhất tính từ i+1
+        if len(window) < 5:
+            break
+        alt = _alt_count(window)
+        # Dự đoán của pattern: đối lập phiên gần nhất (hist[i+1])
+        pred = _opp(window[0])
+        actual = hist[i]
+        stats[alt][1] += 1
+        if pred == actual:
+            stats[alt][0] += 1
+
+    # Bayesian smoothing: conf = (wins + prior_weight * 0.5) / (total + prior_weight)
+    # prior_weight = 5 → mẫu ít bị kéo về 50%
+    prior_w = 5
+    out = []
+    for a in range(5):
+        w, t = stats[a]
+        acc = (w + prior_w * 0.5) / (t + prior_w)
+        out.append((a, acc))
+    return tuple(out)
+
+def get_pattern_accuracy(results):
+    if not results or len(results) < 10:
+        return {a: 0.5 for a in range(5)}
+    return dict(_pattern_accuracy_cached(tuple(results[:200])))
+
+# =====================================================================
+# ENSEMBLE 3 SIGNALS — 5P + STREAK + FREQUENCY
+# =====================================================================
+
+def signal_5p(results):
+    """Tín hiệu chính: 5P 1-1."""
+    if len(results) < 5:
+        return None
+    seq = results[:5]
+    alt = _alt_count(seq)
+    last = seq[0]
+    # Luôn dự đoán đối lập phiên gần nhất
+    # (đảo → đảo tiếp; thuận → break; hỗn hợp → đối lập)
+    return {
+        "pred": _opp(last),
+        "alt": alt,
+        "strength": 1.0 if alt in (0, 4) else (0.7 if alt in (1, 3) else 0.5),
+    }
+
+def signal_streak(results):
+    """Tín hiệu phụ: streak ngắn 2-3 phiên → break."""
+    if len(results) < 4:
+        return None
+    streak = 1
+    v0 = results[0]
+    for r in results[1:]:
+        if r == v0: streak += 1
+        else: break
+    if streak == 2:
+        return {"pred": _opp(v0), "strength": 0.45}
+    if streak == 3:
+        return {"pred": _opp(v0), "strength": 0.55}
+    if streak >= 4:
+        return {"pred": _opp(v0), "strength": 0.75}
+    return None  # streak 1 → không có tín hiệu
+
+def signal_frequency(results, window=20):
+    """Tín hiệu phụ: nếu lệch distribution → mean reversion nhẹ."""
+    if len(results) < window:
+        return None
+    seg = results[:window]
+    tai = sum(1 for r in seg if r == "Tài")
+    p_tai = tai / window
+    # Chỉ tín hiệu khi lệch rõ rệt
+    if p_tai >= 0.70:
+        return {"pred": "Xỉu", "strength": 0.40}
+    if p_tai <= 0.30:
+        return {"pred": "Tài", "strength": 0.40}
+    return None
+
+# =====================================================================
+# V12 ENGINE — ỔN ĐỊNH, KHÔNG FLIP, KHÔNG RECOVERY
+# =====================================================================
+
+def predict_v12(results, pat_acc=None):
+    """
+    Trả (pred, conf). ỔN ĐỊNH — không flip, không recovery.
+    Conf dựa trên:
+      - 5P pattern accuracy thực tế (APC)
+      - Đồng thuận giữa 3 tín hiệu
+      - Strength của 5P
+    """
+    if not results:
+        return "Tài", 50
+    if len(results) == 1:
+        return _opp(results[0]), 55
+
+    if pat_acc is None:
+        pat_acc = get_pattern_accuracy(results)
+
+    # --- Thu thập tín hiệu ---
+    s5 = signal_5p(results)
+    ss = signal_streak(results)
+    sf = signal_frequency(results)
+
+    signals = []
+    if s5: signals.append(("5p", s5["pred"], s5["strength"], 2.5))  # core weight
+    if ss: signals.append(("st", ss["pred"], ss["strength"], 1.0))
+    if sf: signals.append(("fq", sf["pred"], sf["strength"], 0.8))
+
+    if not signals:
+        return _opp(results[0]), 55
+
+    # --- Vote có trọng số ---
+    st = sx = 0.0
+    votes_t = votes_x = 0
+    for name, pred, strength, cat_w in signals:
+        w = strength * cat_w
+        if pred == "Tài":
+            st += w; votes_t += 1
+        else:
+            sx += w; votes_x += 1
+
+    total = st + sx
+    if total <= 0:
+        return _opp(results[0]), 55
+
+    if st > sx:
+        pred = "Tài"; margin = (st - sx) / total
+    elif sx > st:
+        pred = "Xỉu"; margin = (sx - st) / total
+    else:
+        # Tie → 5P quyết định
+        pred = s5["pred"] if s5 else _opp(results[0])
+        margin = 0.0
+
+    # --- Confidence: APC (đây là điểm cốt lõi) ---
+    # 1. Base từ pattern accuracy thực tế
+    alt_level = s5["alt"] if s5 else 2
+    p_acc = pat_acc.get(alt_level, 0.5)  # 0..1
+
+    # 2. Margin vote boost
+    # margin cao → đồng thuận cao → conf cao hơn
+    margin_boost = margin * 20  # tối đa +20
+
+    # 3. Strength boost từ 5P
+    strength_boost = (s5["strength"] - 0.5) * 20 if s5 else 0  # ±10
+
+    # 4. Kết hợp
+    # conf = 50 + (p_acc - 0.5) * 100  ← đây là APC chính
+    # + margin boost + strength boost
+    conf = 50 + (p_acc - 0.5) * 100 + margin_boost + strength_boost
+
+    # 5. Clamp ổn định — không bao giờ dưới 52, không quá 92
+    conf = max(52.0, min(92.0, conf))
+
+    return pred, int(round(conf))
+
+# =====================================================================
+# API FETCH — LINH HOẠT
 # =====================================================================
 
 def _parse_item(item):
@@ -342,31 +509,28 @@ def history():
             return jsonify({'rows': [], 'stats': {'total': 0, 'correct': 0}})
 
         results = [v['result'] for v in valid][::-1]
+        pat_acc = get_pattern_accuracy(results)
 
         out = []
         correct_count = total_past = 0
 
-        # Phiên tiếp theo
-        next_pred, next_conf = predict_5p(results)
+        next_pred, next_conf = predict_v12(results, pat_acc)
         out.append({
             'phien': valid[-1]['phien'] + 1, 'is_next': True,
             'prediction': next_pred, 'result': 'Chờ...', 'dice': "? + ? + ?",
             'is_correct': None, 'conf': next_conf
         })
 
-        # Lịch sử 150 phiên
         for i in range(len(valid) - 1, max(-1, len(valid) - 150), -1):
             hist = [v['result'] for v in valid[:i]][::-1]
             if len(hist) >= 3:
-                p, c = predict_5p(hist)
+                p, c = predict_v12(hist, pat_acc)
                 is_c = (p == valid[i]['result'])
             else:
                 p, c, is_c = "-", 0, None
-
             if is_c is not None:
                 total_past += 1
                 if is_c: correct_count += 1
-
             out.append({
                 'phien': valid[i]['phien'], 'is_next': False,
                 'prediction': p, 'result': valid[i]['result'],
@@ -391,13 +555,15 @@ def predict():
         if not valid: return jsonify({'error': 'Chưa có dữ liệu'})
 
         results = [v['result'] for v in valid][::-1]
-        pred, conf = predict_5p(results)
+        pat_acc = get_pattern_accuracy(results)
+        pred, conf = predict_v12(results, pat_acc)
 
         return jsonify({
             'last_phien': valid[-1]['phien'],
             'next_phien': valid[-1]['phien'] + 1,
             'prediction': pred,
             'confidence': conf,
+            'pattern_accuracy': {str(k): round(v * 100, 1) for k, v in pat_acc.items()},
             'status': 'predict',
             'timestamp': datetime.now().isoformat()
         })
@@ -420,7 +586,8 @@ def lc79_api():
                             'do_tin_cay': '0%', 'status': 'skip'})
 
         results = [v['result'] for v in valid][::-1]
-        pred, conf = predict_5p(results)
+        pat_acc = get_pattern_accuracy(results)
+        pred, conf = predict_v12(results, pat_acc)
 
         return jsonify({
             'id': '@cskhleminh',
@@ -434,6 +601,30 @@ def lc79_api():
         return jsonify({'id': '@cskhleminh', 'phien': '-', 'du_doan': '-',
                         'do_tin_cay': '0%', 'error': str(e)})
 
+@app.route('/api/pattern_accuracy')
+def pattern_accuracy_api():
+    try:
+        raw, _ = fetch_sessions()
+        if raw:
+            for row in raw: HISTORY_CACHE[row['phien']] = row
+            for k in [k for k in HISTORY_CACHE if k < RESET_ID]:
+                del HISTORY_CACHE[k]
+        valid = sorted(HISTORY_CACHE.values(), key=lambda x: x['phien'])
+        if not valid: return jsonify({'error': 'Chưa có dữ liệu'})
+        results = [v['result'] for v in valid][::-1]
+        pat_acc = get_pattern_accuracy(results)
+        labels = {0: "THUẬN 5 (alt=0)", 1: "Gần thuận (alt=1)", 2: "Hỗn hợp (alt=2)",
+                  3: "Gần đảo (alt=3)", 4: "ĐẢO 5 (alt=4)"}
+        return jsonify({
+            'total_results': len(results),
+            'patterns': [
+                {'alt': a, 'label': labels[a], 'accuracy': round(pat_acc[a] * 100, 1)}
+                for a in [4, 3, 2, 1, 0]
+            ]
+        })
+    except Exception as e:
+        return jsonify({'error': str(e)})
+
 @app.route('/api/reset', methods=['POST'])
 def reset_api():
     global RESET_ID, HISTORY_CACHE
@@ -444,6 +635,7 @@ def reset_api():
             if valid:
                 RESET_ID = valid[-1]['phien']
                 HISTORY_CACHE = {valid[-1]['phien']: valid[-1]}
+                _pattern_accuracy_cached.cache_clear()
                 return jsonify({'status': 'success', 'reset_to': RESET_ID})
         return jsonify({'status': 'error', 'message': 'Lỗi mạng'})
     except Exception as e:
@@ -451,4 +643,4 @@ def reset_api():
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
-    app.run(host='0.0.0.0', port=port, threaded=True)
+    app.run(host='0.0.0.0', port=port, threaded=True
