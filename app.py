@@ -17,19 +17,16 @@ HISTORY_CACHE = {}
 MAX_CONFIDENCE = 92
 RESET_ID = 0
 
-# Bộ nhớ học tập của AI (lưu qua các request)
+# Bộ nhớ học tập của AI
 AI_MEMORY = {
-    "pattern_weights": defaultdict(lambda: {"Tài": 0, "Xỉu": 0}),   # Trọng số theo mẫu 5 phiên
-    "pattern_5p_exact": defaultdict(lambda: {"Tài": 0, "Xỉu": 0}),  # Học chính xác 5 phiên
-    "pattern_7p_exact": defaultdict(lambda: {"Tài": 0, "Xỉu": 0}),  # Học chính xác 7 phiên
-    "pattern_9p_exact": defaultdict(lambda: {"Tài": 0, "Xỉu": 0}),  # Học chính xác 9 phiên
-    "markov3": defaultdict(lambda: {"Tài": 0, "Xỉu": 0}),           # Markov bậc 3
-    "markov4": defaultdict(lambda: {"Tài": 0, "Xỉu": 0}),           # Markov bậc 4
-    "streak_outcome": defaultdict(lambda: {"break": 0, "continue": 0}),  # Học bệt/đảo
-    "regime_perf": defaultdict(lambda: {"win": 0, "loss": 0}),      # Hiệu suất theo regime
-    "algo_perf": defaultdict(lambda: {"win": 0, "loss": 0}),        # Hiệu suất từng thuật toán
+    "pattern_5p_exact": defaultdict(lambda: {"Tài": 0, "Xỉu": 0}),
+    "pattern_7p_exact": defaultdict(lambda: {"Tài": 0, "Xỉu": 0}),
+    "pattern_9p_exact": defaultdict(lambda: {"Tài": 0, "Xỉu": 0}),
+    "markov3": defaultdict(lambda: {"Tài": 0, "Xỉu": 0}),
+    "markov4": defaultdict(lambda: {"Tài": 0, "Xỉu": 0}),
+    "streak_outcome": defaultdict(lambda: {"break": 0, "continue": 0}),
+    "pattern_weights": defaultdict(lambda: {"Tài": 0, "Xỉu": 0}),
     "last_learn_id": 0,
-    "confidence_calibration": {},  # Hiệu chuẩn độ tin cậy
     "total_learned": 0,
 }
 
@@ -56,6 +53,7 @@ HTML_TEMPLATE = """
         --wait-color: #fbbf24; --wait-bg: rgba(251, 191, 36, 0.15);
         --recovery-color: #fb923c; --recovery-bg: rgba(251, 146, 60, 0.15);
         --ai-color: #a78bfa; --ai-bg: rgba(167, 139, 250, 0.15);
+        --danger-color: #ef4444; --danger-bg: rgba(239, 68, 68, 0.2);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Plus Jakarta Sans', sans-serif; }
     body { background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%); color: var(--text-main); min-height: 100vh; padding-bottom: 40px; }
@@ -82,6 +80,8 @@ HTML_TEMPLATE = """
     .ai-info { background: linear-gradient(135deg, rgba(167, 139, 250, 0.15), rgba(56, 189, 248, 0.15)); border: 1px solid rgba(167, 139, 250, 0.4); border-radius: 14px; padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
     .ai-info-text { font-size: 12px; font-weight: 700; color: var(--ai-color); }
     .ai-info-val { font-size: 13px; font-weight: 800; color: #fff; }
+    .ai-info.danger { background: linear-gradient(135deg, rgba(239, 68, 68, 0.25), rgba(251, 146, 60, 0.25)); border-color: #ef4444; animation: dangerPulse 1s infinite; }
+    @keyframes dangerPulse { 0%,100% { box-shadow: 0 0 15px rgba(239, 68, 68, 0.5); } 50% { box-shadow: 0 0 25px rgba(239, 68, 68, 0.9); } }
     .table-wrapper { max-width: 800px; margin: 0 auto; padding: 0 16px; }
     .table-container { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.3); max-height: 70vh; overflow-y: auto; }
     .data-table { width: 100%; border-collapse: separate; border-spacing: 0; }
@@ -90,17 +90,21 @@ HTML_TEMPLATE = """
     .data-table tr:last-child td { border-bottom: none; }
     .data-table tr:hover { background: rgba(255, 255, 255, 0.02); }
     .row-next { background: rgba(14, 165, 233, 0.08); border-left: 4px solid var(--tai-color); }
-    .row-next.recovery { background: rgba(251, 146, 60, 0.1); border-left: 4px solid var(--recovery-color); }
+    .row-next.recovery { background: rgba(251, 146, 60, 0.12); border-left: 4px solid var(--recovery-color); }
+    .row-next.danger { background: rgba(239, 68, 68, 0.15); border-left: 4px solid var(--danger-color); animation: dangerRow 1.5s infinite; }
+    @keyframes dangerRow { 0%,100% { background: rgba(239, 68, 68, 0.15); } 50% { background: rgba(239, 68, 68, 0.25); } }
     .badge { display: inline-block; padding: 6px 14px; border-radius: 20px; font-size: 12px; font-weight: 700; min-width: 70px; text-align: center; }
     .badge-tai { background: var(--tai-bg); color: var(--tai-color); border: 1px solid rgba(56, 189, 248, 0.3); box-shadow: 0 0 10px rgba(56, 189, 248, 0.2); }
     .badge-xiu { background: var(--xiu-bg); color: var(--xiu-color); border: 1px solid rgba(244, 114, 182, 0.3); box-shadow: 0 0 10px rgba(244, 114, 182, 0.2); }
     .badge-empty { background: rgba(255, 255, 255, 0.05); color: var(--text-muted); }
     .recovery-badge { display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 8px; font-size: 10px; font-weight: 800; background: var(--recovery-bg); color: var(--recovery-color); border: 1px solid var(--recovery-color); box-shadow: 0 0 10px rgba(251, 146, 60, 0.3); animation: pulse 1.5s infinite; letter-spacing: 0.5px; }
+    .danger-badge { display: inline-block; margin-left: 6px; padding: 2px 10px; border-radius: 8px; font-size: 10px; font-weight: 800; background: var(--danger-bg); color: #fff; border: 1px solid var(--danger-color); box-shadow: 0 0 15px rgba(239, 68, 68, 0.5); animation: pulse 0.8s infinite; letter-spacing: 0.5px; }
     .status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; padding: 6px 14px; border-radius: 20px; }
     .st-win { background: var(--win-bg); color: var(--win-color); border: 1px solid rgba(52, 211, 153, 0.3); }
     .st-lose { background: var(--lose-bg); color: var(--lose-color); border: 1px solid rgba(248, 113, 113, 0.3); }
     .st-wait { background: var(--wait-bg); color: var(--wait-color); border: 1px solid rgba(251, 191, 36, 0.3); animation: pulse 1.5s infinite; }
     .st-recover { background: var(--recovery-bg); color: var(--recovery-color); border: 1px solid var(--recovery-color); animation: pulse 1.5s infinite; }
+    .st-danger { background: var(--danger-bg); color: #fff; border: 1px solid var(--danger-color); animation: pulse 0.8s infinite; box-shadow: 0 0 15px rgba(239, 68, 68, 0.5); }
     @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.5; } 100% { opacity: 1; } }
     .dice-text { font-size: 11px; color: var(--text-muted); display: block; margin-top: 4px; font-weight: 500; }
     .conf-badge { font-size: 11px; color: #38bdf8; background: rgba(56, 189, 248, 0.1); padding: 2px 8px; border-radius: 10px; margin-top: 4px; display: inline-block; font-weight: 700; }
@@ -138,7 +142,7 @@ HTML_TEMPLATE = """
 </div>
 
 <div class="ai-panel">
-    <div class="ai-info">
+    <div class="ai-info" id="ai-info-box">
         <div class="ai-info-text">🧠 TRẠNG THÁI AI</div>
         <div class="ai-info-val" id="ai-regime">Đang phân tích...</div>
     </div>
@@ -204,13 +208,21 @@ function renderTable(rows, stats, ai) {
 
     // Cập nhật AI panel
     const regimeEl = document.getElementById('ai-regime');
+    const aiBox = document.getElementById('ai-info-box');
     if (ai.regime) {
         const regimeText = {
             'streak': '🔥 ĐANG BỆT',
             'alternation': '⚡ ĐANG ĐẢO',
             'balanced': '⚖️ CÂN BẰNG'
         }[ai.regime] || ai.regime;
-        regimeEl.innerText = `${regimeText} | Tin cậy TB: ${ai.avg_conf || 0}% | Chính xác: ${ai.accuracy || 0}%`;
+        let extra = '';
+        if (ai.loss_streak >= 3) {
+            extra = ` | 🚨 THUA ${ai.loss_streak} TAY - AUTO FLIP!`;
+            aiBox.classList.add('danger');
+        } else {
+            aiBox.classList.remove('danger');
+        }
+        regimeEl.innerText = `${regimeText} | Tin cậy: ${ai.avg_conf || 0}% | Chính xác: ${ai.accuracy || 0}%${extra}`;
     }
 
     if (!rows.length) {
@@ -220,14 +232,26 @@ function renderTable(rows, stats, ai) {
     let html = '';
     rows.forEach((row) => {
         let trClass = '';
-        if (row.is_next) trClass = row.recovery_flipped ? 'class="row-next recovery"' : 'class="row-next"';
+        if (row.is_next) {
+            if (row.danger_level === 'danger') {
+                trClass = 'class="row-next danger"';
+            } else if (row.recovery_flipped) {
+                trClass = 'class="row-next recovery"';
+            } else {
+                trClass = 'class="row-next"';
+            }
+        }
         let predHtml = `<span class="badge badge-empty">-</span>`;
         if (row.prediction === "Tài") predHtml = `<span class="badge badge-tai">TÀI</span>`;
         if (row.prediction === "Xỉu") predHtml = `<span class="badge badge-xiu">XỈU</span>`;
+        
         let recBadge = "";
-        if (row.recovery_flipped) {
+        if (row.danger_level === 'danger') {
+            recBadge = `<span class="danger-badge" title="Thua ${row.loss_streak} tay - Đảo bắt buộc!">🚨 FLIP</span>`;
+        } else if (row.recovery_flipped) {
             recBadge = `<span class="recovery-badge" title="Auto-flip do thua ${row.loss_streak || 0} lần">⚡</span>`;
         }
+        
         let confHtml = "";
         if (row.conf && row.prediction !== "-") {
             const cls = row.conf >= 80 ? 'conf-badge mega' : (row.conf >= 65 ? 'conf-badge high' : 'conf-badge');
@@ -238,9 +262,11 @@ function renderTable(rows, stats, ai) {
             algoTags = `<div class="algo-tags">${row.algos.slice(0, 3).join('·')}</div>`;
         }
         let predFull = `<div style="display:flex; flex-direction:column; align-items:center; gap:2px;">${predHtml}${confHtml}${recBadge}${algoTags}</div>`;
+        
         let resultHtml = `<span class="badge badge-empty">-</span>`;
         if (row.result === "Tài") resultHtml = `<span class="badge badge-tai">TÀI</span>`;
         if (row.result === "Xỉu") resultHtml = `<span class="badge badge-xiu">XỈU</span>`;
+        
         let diceDisplay = "";
         if (row.dice !== "? + ? + ?") {
             const p = row.dice.split(" + ");
@@ -248,11 +274,16 @@ function renderTable(rows, stats, ai) {
             diceDisplay = `<span class="dice-text">${row.dice} (${sum})</span>`;
         }
         let resultFull = `<div style="display:flex; flex-direction:column; align-items:center;">${resultHtml}${diceDisplay}</div>`;
+        
         let statusHtml = '';
         if (row.is_next) {
-            statusHtml = row.recovery_flipped
-                ? `<span class="status st-recover">⚡ Đảo chiều</span>`
-                : `<span class="status st-wait">Chờ kết quả</span>`;
+            if (row.danger_level === 'danger') {
+                statusHtml = `<span class="status st-danger">🚨 Đảo khẩn</span>`;
+            } else if (row.recovery_flipped) {
+                statusHtml = `<span class="status st-recover">⚡ Đảo chiều</span>`;
+            } else {
+                statusHtml = `<span class="status st-wait">Chờ kết quả</span>`;
+            }
         } else if (row.is_correct === true) {
             statusHtml = `<span class="status st-win">✔ THẮNG</span>`;
         } else if (row.is_correct === false) {
@@ -298,7 +329,7 @@ setInterval(fetchData, 5000);
 """
 
 # =====================================================================
-# AI ENGINE - HỌC TỪ CHÍNH LỊCH SỬ
+# AI ENGINE
 # =====================================================================
 
 def _opp(v): return "Xỉu" if v == "Tài" else "Tài"
@@ -334,50 +365,38 @@ def encode_tx(results, length):
     if not results or len(results) < length: return None
     return "".join("T" if r == "Tài" else "X" for r in results[:length])
 
-# --- HÀM HỌC TẬP THÔNG MINH ---
-
 def ai_learn(valid):
-    """AI học từ toàn bộ lịch sử mỗi khi có phiên mới"""
+    """AI học từ lịch sử mỗi khi có phiên mới"""
     global AI_MEMORY
     n = len(valid)
     if n < 15: return
     
     last_id = AI_MEMORY["last_learn_id"]
-    
-    # Chỉ học các phiên mới
     new_indices = [i for i in range(15, n) if valid[i]['phien'] > last_id]
-    if not new_indices:
-        return
+    if not new_indices: return
     
     for i in new_indices:
         actual = valid[i]['result']
-        hist = [v['result'] for v in valid[:i]][::-1]  # [mới nhất, ...]
-        
+        hist = [v['result'] for v in valid[:i]][::-1]
         if len(hist) < 9: continue
         
-        # Học mẫu 5 phiên
         s5 = encode_tx(hist, 5)
         AI_MEMORY["pattern_5p_exact"][s5][actual] += 1
         
-        # Học mẫu 7 phiên
         s7 = encode_tx(hist, 7)
         AI_MEMORY["pattern_7p_exact"][s7][actual] += 1
         
-        # Học mẫu 9 phiên
         s9 = encode_tx(hist, 9)
         AI_MEMORY["pattern_9p_exact"][s9][actual] += 1
         
-        # Học Markov bậc 3
         if len(hist) >= 3:
             k3 = tuple(hist[:3])
             AI_MEMORY["markov3"][k3][actual] += 1
         
-        # Học Markov bậc 4
         if len(hist) >= 4:
             k4 = tuple(hist[:4])
             AI_MEMORY["markov4"][k4][actual] += 1
         
-        # Học bệt/đảo theo streak hiện tại
         streak_before = _count_streak(hist)
         if streak_before >= 1:
             last_val = hist[0]
@@ -386,18 +405,16 @@ def ai_learn(valid):
             else:
                 AI_MEMORY["streak_outcome"][streak_before]["break"] += 1
         
-        # Cập nhật trọng số pattern (học có trọng số theo độ dài pattern)
         AI_MEMORY["pattern_weights"][s5][actual] += 1
     
     AI_MEMORY["last_learn_id"] = valid[-1]['phien']
     AI_MEMORY["total_learned"] = n
 
 # =====================================================================
-# CÁC THUẬT TOÁN DỰ ĐOÁN
+# CÁC THUẬT TOÁN
 # =====================================================================
 
 def algo_5p_pattern(results):
-    """5 phiên đảo nghịch thuận 1-1"""
     if len(results) < 5: return None
     seq = results[:5][::-1]
     alt_count = sum(1 for i in range(4) if seq[i] != seq[i+1])
@@ -420,25 +437,17 @@ def algo_5p_pattern(results):
     return None
 
 def algo_ai_pattern_exact(results):
-    """
-    🤖 THUẬT TOÁN AI - HỌC CHÍNH XÁC MẪU 5/7/9 PHIÊN
-    Sử dụng kiến thức đã học từ lịch sử của chính nó
-    """
     if len(results) < 9: return None
-    
     signals = []
-    
-    # Kiểm tra mẫu 5 phiên
     s5 = encode_tx(results, 5)
     if s5 in AI_MEMORY["pattern_5p_exact"]:
         c = AI_MEMORY["pattern_5p_exact"][s5]
         t = c["Tài"] + c["Xỉu"]
-        if t >= 3:  # Đủ dữ liệu tin cậy
+        if t >= 3:
             p = (c["Tài"] + 0.5) / (t + 1)
             if p >= 0.65: signals.append(("Tài", 26, "ai_5p"))
             elif p <= 0.35: signals.append(("Xỉu", 26, "ai_5p"))
     
-    # Kiểm tra mẫu 7 phiên (chính xác hơn)
     s7 = encode_tx(results, 7)
     if s7 in AI_MEMORY["pattern_7p_exact"]:
         c = AI_MEMORY["pattern_7p_exact"][s7]
@@ -448,7 +457,6 @@ def algo_ai_pattern_exact(results):
             if p >= 0.68: signals.append(("Tài", 30, "ai_7p"))
             elif p <= 0.32: signals.append(("Xỉu", 30, "ai_7p"))
     
-    # Kiểm tra mẫu 9 phiên (RẤT chính xác)
     s9 = encode_tx(results, 9)
     if s9 in AI_MEMORY["pattern_9p_exact"]:
         c = AI_MEMORY["pattern_9p_exact"][s9]
@@ -459,8 +467,6 @@ def algo_ai_pattern_exact(results):
             elif p <= 0.30: signals.append(("Xỉu", 35, "ai_9p"))
     
     if not signals: return None
-    
-    # Gộp tín hiệu AI
     st = sum(w for p, w, _ in signals if p == "Tài")
     sx = sum(w for p, w, _ in signals if p == "Xỉu")
     if st > sx: return ("Tài", min(35, st), signals[0][2])
@@ -468,7 +474,6 @@ def algo_ai_pattern_exact(results):
     return None
 
 def algo_ai_markov3(results):
-    """🤖 Markov bậc 3 học từ lịch sử"""
     if len(results) < 4: return None
     k = tuple(results[:3])
     if k not in AI_MEMORY["markov3"]: return None
@@ -481,7 +486,6 @@ def algo_ai_markov3(results):
     return None
 
 def algo_ai_markov4(results):
-    """🤖 Markov bậc 4 (chính xác cao hơn)"""
     if len(results) < 5: return None
     k = tuple(results[:4])
     if k not in AI_MEMORY["markov4"]: return None
@@ -494,24 +498,16 @@ def algo_ai_markov4(results):
     return None
 
 def algo_ai_streak_learning(results):
-    """
-    🤖 HỌC BỆT/ĐẢO THÔNG MINH
-    Dựa vào lịch sử: khi streak = N, khả năng break/continue là bao nhiêu?
-    """
     if len(results) < 2: return None
     streak = _count_streak(results)
     if streak not in AI_MEMORY["streak_outcome"]: return None
     c = AI_MEMORY["streak_outcome"][streak]
     total = c["break"] + c["continue"]
     if total < 5: return None
-    
     p_continue = c["continue"] / total
     last = results[0]
-    
-    if p_continue >= 0.65:  # Bệt còn dài
-        return (last, 22, "ai_streak")
-    if p_continue <= 0.35:  # Bệt sắp gãy
-        return (_opp(last), 26, "ai_streak")
+    if p_continue >= 0.65: return (last, 22, "ai_streak")
+    if p_continue <= 0.35: return (_opp(last), 26, "ai_streak")
     return None
 
 def algo_md5_deep(results, md5_db):
@@ -556,30 +552,22 @@ def learn_md5_db(valid):
     return db
 
 # =====================================================================
-# TỔNG HỢP TÍN HIỆU VỚI AI
+# TỔNG HỢP & AUTO-FLIP
 # =====================================================================
 
 def compute_prediction(results, md5_db):
-    """
-    🤖 TỔNG HỢP TẤT CẢ THUẬT TOÁN VỚI TRỌNG SỐ THÔNG MINH
-    Bao gồm 8 thuật toán: 5p_pattern + 6 AI algorithms + MD5 + Trend
-    """
     if not results: return "Tài", 50, []
     if len(results) == 1: return _opp(results[0]), 52, ["init"]
     
     signals = []
-    
-    # Thuật toán truyền thống
     for fn in [algo_5p_pattern, algo_trend_break]:
         s = fn(results)
         if s: signals.append(s)
     
-    # Thuật toán AI (học từ chính nó)
     for fn in [algo_ai_pattern_exact, algo_ai_markov3, algo_ai_markov4, algo_ai_streak_learning]:
         s = fn(results)
         if s: signals.append(s)
     
-    # MD5
     s = algo_md5_deep(results, md5_db)
     if s: signals.append(s)
 
@@ -596,46 +584,57 @@ def compute_prediction(results, md5_db):
     elif sx > st: pred = "Xỉu"
     else: return _opp(results[0]), 50, ["tie"]
 
-    # Tính confidence với thuật toán thông minh
     ratio = max(st, sx) / total
     base_conf = 50 + (ratio - 0.5) * 100
     
-    # 🔥 BONUS: Nếu nhiều thuật toán đồng thuận
     agreement_bonus = min(15, len(signals) * 2)
-    
-    # 🔥 BONUS: Nếu tín hiệu AI mạnh
     ai_weight = sum(w for _, w, n in signals if n.startswith("ai_"))
     if ai_weight >= 50: agreement_bonus += 5
     
     conf = base_conf + agreement_bonus
     conf = int(max(50, min(MAX_CONFIDENCE, conf)))
     
-    # Lấy top algos
     algos = [name for _, _, name in signals[:3]]
-    
     return pred, conf, algos
 
 def apply_recovery(base_pred, conf, loss_streak, results):
-    """Auto-flip thông minh khi thua"""
+    """
+    🔥 AUTO-FLIP THÔNG MINH KHI THUA
+    
+    Quy tắc:
+    - Thua 0-1 tay: Giữ nguyên
+    - Thua 2 tay: Đảo nhẹ (trừ cầu đảo)
+    - Thua 3 tay: 🚨 BẮT BUỘC ĐẢO MẠNH
+    - Thua 4+ tay: 🚨 ĐẢO TỐI ĐA
+    """
     if loss_streak < 2:
-        return base_pred, conf, False
+        return base_pred, conf, False, "normal"
     
     regime = _regime(results) if results else "balanced"
     
+    # === THUA 2 TAY ===
     if loss_streak == 2:
         if regime == "alternation":
-            return base_pred, max(55, conf - 5), False
-        return _opp(base_pred), min(MAX_CONFIDENCE, max(conf, 78)), True
+            return base_pred, max(55, conf - 5), False, "warn2"
+        return _opp(base_pred), min(MAX_CONFIDENCE, max(conf, 78)), True, "flip2"
     
-    if loss_streak >= 3:
-        return _opp(base_pred), min(MAX_CONFIDENCE, conf + 14), True
-
-    return base_pred, conf, False
+    # === THUA 3 TAY - BẮT BUỘC ĐẢO ===
+    if loss_streak == 3:
+        new_conf = min(MAX_CONFIDENCE, conf + 15)
+        return _opp(base_pred), new_conf, True, "danger"
+    
+    # === THUA 4+ TAY - ĐẢO TỐI ĐA ===
+    if loss_streak >= 4:
+        new_conf = min(MAX_CONFIDENCE, conf + 20)
+        return _opp(base_pred), new_conf, True, "danger"
+    
+    return base_pred, conf, False, "normal"
 
 def compute_loss_streak(valid, md5_db):
+    """Tính chuỗi thua liên tiếp (dùng dự đoán gốc)"""
     if len(valid) < 5: return 0
     streak = 0
-    for i in range(len(valid) - 1, len(valid) - 10, -1):
+    for i in range(len(valid) - 1, len(valid) - 15, -1):
         if i < 3: break
         hist = [v['result'] for v in valid[:i]][::-1]
         pred, _, _ = compute_prediction(hist, md5_db)
@@ -682,7 +681,6 @@ def history():
         if not valid:
             return jsonify({'rows': [], 'stats': {'total': 0, 'correct': 0}, 'ai': {}})
         
-        # 🧠 AI HỌC MỖI KHI CÓ DỮ LIỆU MỚI
         ai_learn(valid)
         
         md5_db = learn_md5_db(valid)
@@ -692,13 +690,14 @@ def history():
         history_for_next = [v['result'] for v in valid][::-1]
         
         base_pred, base_conf, base_algos = compute_prediction(history_for_next, md5_db)
-        next_pred, next_conf, flipped = apply_recovery(base_pred, base_conf, loss_streak, history_for_next)
+        next_pred, next_conf, flipped, danger_level = apply_recovery(base_pred, base_conf, loss_streak, history_for_next)
         
         out.append({
             'phien': valid[-1]['phien'] + 1, 'is_next': True,
             'prediction': next_pred, 'result': 'Chờ...', 'dice': "? + ? + ?",
             'is_correct': None, 'conf': next_conf,
             'recovery_flipped': flipped, 'loss_streak': loss_streak,
+            'danger_level': danger_level,
             'algos': base_algos if not flipped else base_algos + ['flip']
         })
         
@@ -717,15 +716,15 @@ def history():
                 'phien': valid[i]['phien'], 'is_next': False, 'prediction': pred,
                 'result': valid[i]['result'], 'dice': valid[i]['dice'],
                 'is_correct': is_correct, 'conf': conf, 'recovery_flipped': False,
-                'algos': algos
+                'danger_level': 'normal', 'algos': algos
             })
         
-        # Thông tin AI
         ai_info = {
             'learned': AI_MEMORY['total_learned'],
             'regime': _regime(history_for_next),
             'avg_conf': next_conf,
             'accuracy': round((correct_count / total_past * 100) if total_past > 0 else 0, 1),
+            'loss_streak': loss_streak,
         }
         
         return jsonify({'rows': out, 'stats': {'total': total_past, 'correct': correct_count}, 'ai': ai_info})
@@ -751,12 +750,13 @@ def predict():
         loss_streak = compute_loss_streak(valid, md5_db)
         
         base_pred, base_conf, base_algos = compute_prediction(results, md5_db)
-        pred, conf, flipped = apply_recovery(base_pred, base_conf, loss_streak, results)
+        pred, conf, flipped, danger_level = apply_recovery(base_pred, base_conf, loss_streak, results)
         
         return jsonify({
             'last_phien': valid[-1]['phien'], 'next_phien': valid[-1]['phien'] + 1,
             'prediction': pred, 'confidence': conf, 'recovery_flipped': flipped,
-            'loss_streak': loss_streak, 'algos': base_algos,
+            'danger_level': danger_level, 'loss_streak': loss_streak,
+            'algos': base_algos,
             'regime': _regime(results), 'ai_learned': AI_MEMORY['total_learned'],
             'timestamp': datetime.now().isoformat()
         })
@@ -784,7 +784,7 @@ def lc79_api():
         loss_streak = compute_loss_streak(valid, md5_db)
         
         base_pred, base_conf, base_algos = compute_prediction(results, md5_db)
-        pred, conf, flipped = apply_recovery(base_pred, base_conf, loss_streak, results)
+        pred, conf, flipped, danger_level = apply_recovery(base_pred, base_conf, loss_streak, results)
         
         groups = get_groups(results)
         lich_su = "-" + "-".join(str(g) for g in groups[:4])
@@ -797,6 +797,7 @@ def lc79_api():
             'do_tin_cay': f"{conf}%",
             'lich_su': lich_su,
             'auto_flip': flipped,
+            'danger_level': danger_level,
             'chuoi_thua': loss_streak,
             'algos': base_algos,
             'regime': _regime(results)
@@ -814,7 +815,6 @@ def reset_api():
             if valid:
                 RESET_ID = valid[-1]['phien']
                 HISTORY_CACHE = {valid[-1]['phien']: valid[-1]}
-                # Reset AI memory
                 AI_MEMORY['pattern_5p_exact'] = defaultdict(lambda: {"Tài": 0, "Xỉu": 0})
                 AI_MEMORY['pattern_7p_exact'] = defaultdict(lambda: {"Tài": 0, "Xỉu": 0})
                 AI_MEMORY['pattern_9p_exact'] = defaultdict(lambda: {"Tài": 0, "Xỉu": 0})
